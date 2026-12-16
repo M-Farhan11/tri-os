@@ -11,6 +11,18 @@ Bootloader (ASM)       stage 1 (512 bytes), then stage 2
 ```
 A layer only calls the layers below it.
 
+## Source map
+| Folder | Responsibility |
+|---|---|
+| `boot/` | Stage 1 and stage 2 |
+| `kernel/arch/` | Entry, GDT, IDT, interrupt stubs, port I/O, panic |
+| `kernel/drivers/` | VGA, serial, timer, keyboard |
+| `kernel/lib/` | `kprintf`, number parsing |
+| `kernel/mm/` | Heap |
+| `kernel/fs/` | RAM file system |
+| `kernel/shell/` | Line editor, parser and commands |
+| `asmlib/` | Math, string, memory and CPU routines |
+
 ## Boot sequence
 1. The BIOS loads disk sector 0 (stage 1) at `0x7C00` and jumps to it in 16-bit real mode.
 2. Stage 1 sets up segments and a stack, then loads stage 2 at `0x7E00`.
@@ -41,3 +53,14 @@ address memory above 1 MB.
 | `0x000B8000` | VGA text buffer |
 | `0x00100000` | Kernel code, data, `.bss` and stack |
 | after the kernel | Heap |
+
+## Path of a key press
+1. The keyboard raises IRQ 1; the PIC turns it into vector 33.
+2. The CPU finds entry 33 in the IDT and jumps to its Assembly stub.
+3. The stub saves the registers and calls `interrupt_dispatch` in C++.
+4. The keyboard driver reads the scancode from port `0x60`, converts it to a
+   character and puts it in a ring buffer.
+5. The dispatcher acknowledges the PIC, and `iretd` resumes the interrupted code.
+6. The shell, asleep in `hlt`, wakes up and reads the character.
+
+CPU exceptions (vectors 0-31) take the same path but end in the panic screen.
