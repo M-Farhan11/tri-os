@@ -193,6 +193,20 @@ class BridgeTests(unittest.TestCase):
         b.ack(1, True, "RAM 30% used")
         self.assertEqual(self.spoken, ["Memory: RAM 30% used"])
 
+    def test_follow_up_sees_recent_turns(self):
+        seen = []
+        def llm(prompt):
+            seen.append(prompt)
+            return '{"actions": [{"op": "app_tab", "app": "settings", "tab": "network"}], "reply": "Done."}'
+        b = ab.Bridge(router=ab.Router([("groq", llm)]), speak_fn=self.spoken.append)
+        b.next_body("admin")
+        b.handle_text("open settings")
+        b.handle_text("now the network tab")
+        self.assertIn("Earlier: open settings -> app_tab:settings,network", seen[1])
+        for i in range(10):
+            b.handle_text(f"request {i}")
+        self.assertEqual(len(b.history), 6)
+
     def test_question_is_spoken_at_once_not_twice(self):
         b = ab.Bridge(router=ab.Router([("groq", ok('{"actions": [], "reply": "Fine, {user}."}'))]),
                       speak_fn=self.spoken.append)

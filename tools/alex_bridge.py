@@ -67,7 +67,8 @@ Allowed actions (use only these, in the order they should run):
 Each request starts with "Screen:" describing what the user sees: focus=<app>[/<tab>] is the window in
 front ("this", "here", "it" mean that window), wins lists open windows (* focused, - minimized,
 @n on another desktop), desk is the current desktop, cpu/mem are live percentages. Use it to resolve
-references, and answer simple questions about it directly in "reply".
+references, and answer simple questions about it directly in "reply". "Earlier:" lines are the last
+requests and the actions taken; use them for follow-ups such as "now the network tab" or "close it".
 In "reply" write {{user}} for the user's name and {{result}} for the output of the last action,
 e.g. "{{user}}, 2 + 2 is equal to {{result}}." If the request is just a question, answer it in "reply"
 with an empty actions list. Never invent other ops. Keep replies short; they are spoken aloud."""
@@ -503,6 +504,7 @@ class Bridge:
         self.last_poll = 0.0
         self.wake_mode = False
         self.context = ""  # latest screen context reported by the guest
+        self.history = []  # last turns for follow-ups ("now the network tab"); bounded below
 
     def guest_online(self):
         return time.time() - self.last_poll < 6.0
@@ -518,9 +520,11 @@ class Bridge:
             return
         self.state = "thinking"
         t0 = time.time()
-        prompt = f"Screen: {self.context}\nUser: {text}" if self.context else text
+        recent = "".join(f"Earlier: {h}\n" for h in self.history)
+        prompt = (f"Screen: {self.context}\n" if self.context else "") + recent + f"User: {text}"
         provider, actions, reply = self.router.route(prompt, text)
         reply = reply.replace("{user}", self.display_name())
+        self.history = (self.history + [f"{text} -> {', '.join(actions) or 'answer'}"])[-6:]
         # A plain answer needs nothing from TriOS: say it now instead of after the guest's next poll.
         spoken = not actions
         with self.lock:
