@@ -129,6 +129,7 @@ sudo apt install -y git nasm clang lld llvm qemu-system-x86 make python3
 - [Architecture (HLD & LLD)](architecture.md): Layering, memory/disk maps, IDT/GDT/syscalls, and internal APIs
 - [Design System](design.md): Authoritative colors, themes, typography, pixel icons, window layout, and UI rules (enforced by `CLAUDE.md`)
 - [AI Assistant ("Alex") Blueprint](ai_assistant.md): Gemini primary + Groq fallback voice agent roadmap
+- [Dependencies & Teammate Setup](DEPENDENCIES.md): Copy-paste commands to install every dependency on a fresh PC
 - [Developer Handoff](HANDOFF.md): Latest changes, build commands, verified tests, and known issues
 - [Plan & Milestones](plan.md): Full project inventory, feature checkboxes, roadmap, and pending work
 - [Technical Architecture](TECHNICAL_ARCHITECTURE.md) · [Security Audit](SECURITY_AUDIT.md) · [Testing Report](TESTING_REPORT.md)
