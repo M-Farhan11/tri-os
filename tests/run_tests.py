@@ -671,6 +671,13 @@ def test_alex_assistant_executes_and_respects_lock(qemu, image):
             bridge.plans.append("ID=5\nACT=window:close,calc\nSAY=x\n")
             ack = bridge.wait_ack()
             assert ack.get("ok") == "0" and "not open" in ack.get("res", ""), ack
+            # Tab navigation: Settings opens on its Network tab; an unknown tab is refused.
+            bridge.plans.append("ID=6\nACT=app_tab:settings,network\nSAY=x\n")
+            ack = bridge.wait_ack()
+            assert ack.get("ok") == "1" and ack.get("res") == "Network", ack
+            bridge.plans.append("ID=7\nACT=app_tab:settings,warpdrive\nSAY=x\n")
+            ack = bridge.wait_ack()
+            assert ack.get("ok") == "0", ack
             # Disallowed op is refused, not executed.
             bridge.plans.append("ID=2\nACT=format_disk:all\nSAY=x\n")
             ack = bridge.wait_ack()

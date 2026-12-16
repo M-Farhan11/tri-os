@@ -396,6 +396,15 @@ void draw_report(int px, int py, int pw, int ph) {
 }
 }  // namespace
 
+bool diag_set_tab(const char* tab) {
+    int i = ui_tab_lookup(TABS, 8, tab);
+    if (i < 0) return false;
+    dg.tab = i;
+    return true;
+}
+
+const char* diag_tab() { return TABS[dg.tab]; }
+
 // Security event timeline from system/audit.log, newest first, case-insensitive filter.
 // Shared by Diagnostics and Security Center; audit_read_all() enforces the admin-only rule.
 void audit_timeline(int x, int y, int w, int h, const char* filter, int skip) {

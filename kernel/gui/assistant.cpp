@@ -170,6 +170,16 @@ bool run_action(const char* act, char* res, int cap, uint32_t id, const char* sa
     } else if (strcmp(op, "window") == 0) {
         if (!window_action(arg, res, cap)) return false;
         ui_fmt_s(line, lp, LOG_COLS, "Window "); ui_fmt_s(line, lp, LOG_COLS, arg);
+    } else if (strcmp(op, "app_tab") == 0) {  // "settings,network"
+        char key[12]; int k = 0;
+        while (arg[k] && arg[k] != ',' && k < 11) { key[k] = arg[k]; k++; }
+        key[k] = '\0';
+        const char* tab = arg[k] == ',' ? arg + k + 1 : "";
+        AppId app = desktop_app_from_key(key);
+        if (app == AppId::Count || !desktop_open_app_tab(app, tab)) { shell_copy(res, cap, "no such tab"); return false; }
+        shell_copy(res, cap, desktop_app_tab(app));
+        ui_fmt_s(line, lp, LOG_COLS, "Opened "); ui_fmt_s(line, lp, LOG_COLS, key);
+        ui_fmt_s(line, lp, LOG_COLS, " > "); ui_fmt_s(line, lp, LOG_COLS, res);
     } else if (strcmp(op, "desk") == 0) {
         int d = static_cast<int>(parse_u32(arg));
         if (strcmp(arg, "next") == 0) d = desktop_current_desk() + 1;

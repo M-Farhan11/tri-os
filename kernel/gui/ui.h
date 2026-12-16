@@ -79,6 +79,25 @@ inline void ui_fmt_s(char* buf, int& pos, int cap, const char* s) {
     buf[pos] = '\0';
 }
 
+inline bool ui_contains_ci(const char* hay, const char* needle);
+
+// Index of the tab whose name starts with `want` (case-insensitive, so "date" finds "Date & Time"), or -1.
+inline int ui_tab_lookup(const char* const* names, int n, const char* want) {
+    if (!want || !*want) return -1;
+    for (int i = 0; i < n; i++) {
+        int j = 0;
+        while (want[j]) {
+            char a = names[i][j], b = want[j];
+            if (a >= 'A' && a <= 'Z') a += 32;
+            if (b >= 'A' && b <= 'Z') b += 32;
+            if (a != b) break;
+            j++;
+        }
+        if (!want[j]) return i;
+    }
+    return -1;
+}
+
 inline bool ui_contains_ci(const char* hay, const char* needle) {
     if (!needle || !*needle) return true;
     if (!hay) return false;

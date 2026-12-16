@@ -1174,6 +1174,16 @@ int desktop_describe_windows(char* out, int cap) {
     return p;
 }
 
+bool desktop_open_app_tab(AppId app, const char* tab) {
+    bool ok = app == AppId::Diagnostics ? diag_set_tab(tab) : sys_app_set_tab(app, tab);
+    if (ok) desktop_open_app(app);
+    return ok;
+}
+
+const char* desktop_app_tab(AppId app) {
+    return app == AppId::Diagnostics ? diag_tab() : sys_app_tab(app);
+}
+
 int desktop_current_desk() { return cur_desk + 1; }
 void desktop_set_desk(int desk) { switch_desk(desk - 1); }
 

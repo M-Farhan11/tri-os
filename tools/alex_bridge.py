@@ -34,6 +34,12 @@ STT_TIMEOUT = 15.0  # audio uploads take longer than text prompts
 
 APPS = ["mypc", "terminal", "browser", "settings", "taskmgr", "security", "appmgr", "editor",
         "calc", "recovery", "viewer", "alex", "diag"]
+APP_TABS = {
+    "settings": ["display", "sound", "keyboard", "mouse", "network", "accounts", "date & time", "storage",
+                 "privacy", "security", "about"],
+    "diag": ["overview", "processes", "hardware", "storage", "network", "kernel", "security", "report"],
+    "security": ["overview", "integrity", "firewall", "events", "accounts", "roadmap"],
+}
 WINDOW_OPS = ["close", "minimize", "maximize", "restore", "focus", "left", "right"]
 ACCENTS = ["blue", "orange", "green", "violet"]
 
@@ -43,6 +49,8 @@ Turn the user's request into a JSON object and nothing else:
 Allowed actions (use only these, in the order they should run):
 - {{"op": "open_app", "app": one of {APPS}}}
 - {{"op": "window", "do": one of {WINDOW_OPS}, "app": an app above or "this" for the focused window}}
+- {{"op": "app_tab", "app": "settings" | "diag" | "security", "tab": a tab name}}  opens the app on that tab.
+  Tabs: {APP_TABS}
 - {{"op": "desk", "to": 1-4 or "next" or "prev"}}   switch virtual desktop
 - {{"op": "calc_seq", "keys": "calculator keys, only 0-9 + - * / = C, start with C, end with ="}}
   The calculator works on integers and evaluates left to right, e.g. "C12*3+4=".
@@ -105,6 +113,11 @@ def validate_plan(obj):
             if a.get("do") not in WINDOW_OPS or (app != "this" and app not in APPS):
                 raise ValueError("bad window action")
             out.append(f"window:{a['do']},{app}")
+        elif op == "app_tab":
+            app, tab = a.get("app"), str(a.get("tab", "")).lower().strip()
+            if app not in APP_TABS or tab not in APP_TABS[app]:
+                raise ValueError("unknown app tab")
+            out.append(f"app_tab:{app},{tab}")
         elif op == "desk":
             to = str(a.get("to", ""))
             if to not in ("1", "2", "3", "4", "next", "prev"):

@@ -826,6 +826,30 @@ void click_imageviewer(int rx, int ry, int cw, int ch) {
 }
 }  // namespace
 
+bool sys_app_set_tab(AppId app, const char* tab) {
+    if (app == AppId::Settings) {
+        int i = ui_tab_lookup(settings_tabs, 11, tab);
+        if (i < 0) return false;
+        set_st.tab = i;
+        set_st.focus = 0;
+        return true;
+    }
+    if (app == AppId::Security) {
+        int i = ui_tab_lookup(SEC_TABS, 6, tab);
+        if (i < 0) return false;
+        sec.tab = i;
+        sec.msg[0] = '\0';
+        return true;
+    }
+    return false;
+}
+
+const char* sys_app_tab(AppId app) {
+    if (app == AppId::Settings) return settings_tabs[set_st.tab];
+    if (app == AppId::Security) return SEC_TABS[sec.tab];
+    return "";
+}
+
 void desktop_open_image_file(const char* path) {
     shell_copy(img_st.path, sizeof(img_st.path), path ? path : "pics/trios.bmp");
     desktop_open_app(AppId::ImageViewer);

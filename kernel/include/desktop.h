@@ -69,6 +69,13 @@ AppId desktop_focused_app();
 // App keys are short ASCII names ("calc", "settings"...); "this" or "" means the focused window.
 enum class WinOp { Close, Minimize, Maximize, Restore, Front, SnapLeft, SnapRight };
 AppId desktop_app_from_key(const char* key);  // AppId::Count when unknown
+// Tab navigation for tabbed apps (Settings, Diagnostics, Security Center); names match by prefix.
+bool desktop_open_app_tab(AppId app, const char* tab);  // opens the app; false when no such tab
+const char* desktop_app_tab(AppId app);                 // current tab name, "" for untabbed apps
+bool sys_app_set_tab(AppId app, const char* tab);
+const char* sys_app_tab(AppId app);
+bool diag_set_tab(const char* tab);
+const char* diag_tab();
 const char* desktop_app_key(AppId app);
 bool desktop_window_op(AppId app, WinOp op);   // false when the app has no window
 bool desktop_winop_from_name(const char* name, WinOp* out);
