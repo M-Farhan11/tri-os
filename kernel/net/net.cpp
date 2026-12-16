@@ -566,14 +566,14 @@ HttpStatus net_http_get(const char* url, char* out, int cap, int* out_len) {
     while (static_cast<int32_t>(timer_ticks() - end) < 0 && !tcp_conn.syn_acked && !tcp_conn.reset) net_poll();
     if (!tcp_conn.syn_acked) { tcp_conn.active = false; return HttpStatus::ConnectFailed; }
 
-    char req[256];
+    char req[640];  // room for Alex acks/context (~500-char paths)
     int rlen = 0;
     const char* s1 = "GET ";
     for (int i = 0; s1[i]; i++) req[rlen++] = s1[i];
-    for (int i = 0; path[i] && rlen < 150; i++) req[rlen++] = path[i];
+    for (int i = 0; path[i] && rlen < 520; i++) req[rlen++] = path[i];
     const char* s2 = " HTTP/1.1\r\nHost: ";
     for (int i = 0; s2[i]; i++) req[rlen++] = s2[i];
-    for (int i = 0; host[i] && rlen < 210; i++) req[rlen++] = host[i];
+    for (int i = 0; host[i] && rlen < 590; i++) req[rlen++] = host[i];
     const char* s3 = "\r\nConnection: close\r\n\r\n";
     for (int i = 0; s3[i]; i++) req[rlen++] = s3[i];
 

@@ -19,7 +19,7 @@ namespace {
 constexpr const char* BRIDGE = "http://10.0.2.2:8765";
 constexpr uint32_t POLL_ONLINE = 40;    // 400 ms while the bridge answers
 constexpr uint32_t POLL_OFFLINE = 500;  // 5 s back-off so a missing bridge never stalls the desktop
-constexpr int LOG_LINES = 32, LOG_COLS = 72, RES_CAP = 96;
+constexpr int LOG_LINES = 32, LOG_COLS = 72, RES_CAP = 200;
 
 enum class Who : uint8_t { User, Alex, Act, Err };
 
@@ -239,6 +239,9 @@ bool run_action(const char* act, char* res, int cap, uint32_t id, const char* sa
         desktop_open_image_file(path);
         ui_fmt_s(line, lp, LOG_COLS, "Saved "); ui_fmt_s(line, lp, LOG_COLS, path);
         shell_copy(res, cap, path);
+    } else if (strcmp(op, "query") == 0) {  // read-only live data
+        if (!diag_query(arg, res, cap)) { shell_copy(res, cap, "unknown query"); return false; }
+        ui_fmt_s(line, lp, LOG_COLS, "Checked "); ui_fmt_s(line, lp, LOG_COLS, arg);
     } else if (strcmp(op, "sys_status") == 0) {
         sys_status(res, cap);
         shell_copy(line, LOG_COLS, res);
@@ -269,11 +272,11 @@ void format_reply(const char* say, const char* res, char* out, int cap) {
 }
 
 void send_ack(uint32_t id, bool ok, const char* res) {
-    char path[180]; int p = 0;
+    char path[512]; int p = 0;
     ui_fmt_s(path, p, sizeof(path), "/ack?id=");
     ui_fmt_u(path, p, sizeof(path), id);
     ui_fmt_s(path, p, sizeof(path), ok ? "&ok=1&res=" : "&ok=0&res=");
-    url_append(path, p, 140, res);  // net_http_get caps the request path at 150 chars
+    url_append(path, p, 500, res);  // net_http_get caps the request path at ~520 chars
     bridge_get(path);
 }
 

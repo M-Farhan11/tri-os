@@ -12,6 +12,9 @@
 #include "net.h"
 #include "pci.h"
 #include "pmm.h"
+#include "firewall.h"
+#include "integrity.h"
+#include "rtc.h"
 #include "ramfs.h"
 #include "shell.h"
 #include "task.h"
@@ -395,6 +398,98 @@ void draw_report(int px, int py, int pw, int ph) {
     gfx_draw_text(px + 162, py + ph - 25, dg.msg, t.text_muted, (pw - 170) / FONT_W);
 }
 }  // namespace
+
+// One-line live answers for Alex and the shell. Same sources as the Diagnostics tabs.
+bool diag_query(const char* topic, char* out, int cap) {
+    int p = 0;
+    out[0] = '\0';
+    const Sample& s = last_sample();
+    if (strcmp(topic, "cpu") == 0) {
+        line(out, p, cap, "CPU ", s.cpu, "% busy");
+        if (dg.mhz) line(out, p, cap, " at ", dg.mhz, " MHz");
+        int first = -1, second = -1;  // two highest task shares
+        for (int i = 0; i < MAX_TASKS; i++) {
+            if (!task_slot(i)) continue;
+            if (first < 0 || dg.task_pct[i] > dg.task_pct[first]) { second = first; first = i; }
+            else if (second < 0 || dg.task_pct[i] > dg.task_pct[second]) second = i;
+        }
+        if (first >= 0) ui_fmt_s(out, p, cap, "; busiest:");
+        const int top2[2] = {first, second};
+        for (int i : top2) {
+            if (i < 0) continue;
+            ui_fmt_s(out, p, cap, " "); ui_fmt_s(out, p, cap, task_slot(i)->name);
+            line(out, p, cap, " ", dg.task_pct[i], "%");
+        }
+    } else if (strcmp(topic, "mem") == 0) {
+        PmmStats pm = pmm_stats();
+        line(out, p, cap, "RAM ", s.mem, "% used: ");
+        line(out, p, cap, "", pm.used_frames * 4 / 1024, " MB of ");
+        line(out, p, cap, "", pm.total_frames * 4 / 1024, " MB");
+    } else if (strcmp(topic, "disk") == 0) {
+        int files = 0;
+        for (int i = 0; i < FS_MAX_FILES; i++) if (fs_slot(i)) files++;
+        line(out, p, cap, "Disk ", fs_disk_used_sectors() / 2, " KB used of ");
+        line(out, p, cap, "", fs_disk_total_sectors() / 2, " KB, ");
+        line(out, p, cap, "", static_cast<uint32_t>(files), " files; ");
+        line(out, p, cap, "", kstats.ata_reads, " reads, ");
+        line(out, p, cap, "", kstats.ata_writes, " writes, ");
+        line(out, p, cap, "", kstats.ata_errors, " errors");
+    } else if (strcmp(topic, "net") == 0) {
+        NetStats ns = net_stats();
+        char ip[16]; net_format_ipv4(ns.ip, ip, sizeof(ip));
+        ui_fmt_s(out, p, cap, ns.dhcp_ok ? "IP " : "No DHCP lease");
+        if (ns.dhcp_ok) ui_fmt_s(out, p, cap, ip);
+        ui_fmt_s(out, p, cap, ns.link_up ? ", link up, " : ", link down, ");
+        line(out, p, cap, "", ns.rx_packets, " packets in, ");
+        line(out, p, cap, "", ns.tx_packets, " out; firewall ");
+        ui_fmt_s(out, p, cap, fw_enabled() ? "on, " : "off, ");
+        line(out, p, cap, "", kstats.fw_blocked, " blocked");
+    } else if (strcmp(topic, "tasks") == 0) {
+        int n = 0;
+        for (int i = 0; i < MAX_TASKS; i++) if (task_slot(i)) n++;
+        line(out, p, cap, "", static_cast<uint32_t>(n), " tasks:");
+        for (int i = 0; i < MAX_TASKS; i++) {
+            const Task* tk = task_slot(i);
+            if (!tk) continue;
+            ui_fmt_s(out, p, cap, " "); ui_fmt_s(out, p, cap, tk->name);
+            ui_fmt_s(out, p, cap, " ("); ui_fmt_s(out, p, cap, state_name(tk->state));
+            line(out, p, cap, ", ", dg.task_pct[i], "% CPU)");
+        }
+    } else if (strcmp(topic, "uptime") == 0) {
+        uint32_t sec = timer_ticks() / 100;
+        line(out, p, cap, "Up ", sec / 3600, " h ");
+        line(out, p, cap, "", sec / 60 % 60, " min ");
+        line(out, p, cap, "", sec % 60, " s");
+    } else if (strcmp(topic, "time") == 0) {
+        DateTime d = rtc_now();
+        line(out, p, cap, "", d.year, "-");
+        if (d.month < 10) ui_fmt_s(out, p, cap, "0");
+        line(out, p, cap, "", d.month, "-");
+        if (d.day < 10) ui_fmt_s(out, p, cap, "0");
+        line(out, p, cap, "", d.day, " ");
+        if (d.hour < 10) ui_fmt_s(out, p, cap, "0");
+        line(out, p, cap, "", d.hour, ":");
+        if (d.minute < 10) ui_fmt_s(out, p, cap, "0");
+        ui_fmt_u(out, p, cap, d.minute);
+    } else if (strcmp(topic, "windows") == 0) {
+        line(out, p, cap, "Desktop ", static_cast<uint32_t>(desktop_current_desk()), "; windows: ");
+        char w[160];
+        desktop_describe_windows(w, sizeof(w));
+        ui_fmt_s(out, p, cap, w[0] ? w : "none");
+    } else if (strcmp(topic, "security") == 0) {
+        const IntegrityReport& ir = integrity_last();
+        ui_fmt_s(out, p, cap, !ir.manifest ? "Integrity: no manifest; " : ir.boot_ok && ir.kernel_ok ? "Integrity OK; " : "Integrity ALERT; ");
+        const FimReport& fr = fim_last();
+        if (fr.has_baseline) line(out, p, cap, "file changes ", kstats.fim_violations, "; ");
+        else ui_fmt_s(out, p, cap, "no file baseline; ");
+        ui_fmt_s(out, p, cap, fw_enabled() ? "firewall on; " : "firewall off; ");
+        line(out, p, cap, "", kstats.login_fail, " failed logins, ");
+        line(out, p, cap, "", kstats.acl_denials, " access denials");
+    } else {
+        return false;
+    }
+    return true;
+}
 
 bool diag_set_tab(const char* tab) {
     int i = ui_tab_lookup(TABS, 8, tab);

@@ -74,6 +74,12 @@ class WindowOpTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 ab.validate_plan({"actions": [bad], "reply": "x"})
 
+    def test_query(self):
+        self.assertEqual(ab.validate_plan({"actions": [{"op": "query", "what": "cpu"}], "reply": "{result}"})[0],
+                         ["query:cpu"])
+        with self.assertRaises(ValueError):
+            ab.validate_plan({"actions": [{"op": "query", "what": "passwords"}], "reply": "x"})
+
     def test_app_tab(self):
         plan = {"actions": [{"op": "app_tab", "app": "settings", "tab": "Network"}], "reply": "ok"}
         self.assertEqual(ab.validate_plan(plan)[0], ["app_tab:settings,network"])

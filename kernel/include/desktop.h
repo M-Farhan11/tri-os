@@ -75,6 +75,8 @@ const char* desktop_app_tab(AppId app);                 // current tab name, "" 
 bool sys_app_set_tab(AppId app, const char* tab);
 const char* sys_app_tab(AppId app);
 bool diag_set_tab(const char* tab);
+// Live one-line answer: cpu, mem, disk, net, tasks, uptime, time, windows, security.
+bool diag_query(const char* topic, char* out, int cap);
 const char* diag_tab();
 const char* desktop_app_key(AppId app);
 bool desktop_window_op(AppId app, WinOp op);   // false when the app has no window

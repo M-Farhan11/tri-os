@@ -678,6 +678,13 @@ def test_alex_assistant_executes_and_respects_lock(qemu, image):
             bridge.plans.append("ID=7\nACT=app_tab:settings,warpdrive\nSAY=x\n")
             ack = bridge.wait_ack()
             assert ack.get("ok") == "0", ack
+            # Live queries answer from kernel state.
+            bridge.plans.append("ID=8\nACT=query:tasks\nSAY={result}\n")
+            ack = bridge.wait_ack()
+            assert ack.get("ok") == "1" and "tasks:" in ack.get("res", "") and "shell" in ack["res"], ack
+            bridge.plans.append("ID=9\nACT=query:windows\nSAY={result}\n")
+            ack = bridge.wait_ack()
+            assert "settings*" in ack.get("res", ""), ack
             # Disallowed op is refused, not executed.
             bridge.plans.append("ID=2\nACT=format_disk:all\nSAY=x\n")
             ack = bridge.wait_ack()

@@ -40,6 +40,7 @@ APP_TABS = {
     "diag": ["overview", "processes", "hardware", "storage", "network", "kernel", "security", "report"],
     "security": ["overview", "integrity", "firewall", "events", "accounts", "roadmap"],
 }
+QUERIES = ["cpu", "mem", "disk", "net", "tasks", "uptime", "time", "windows", "security"]
 WINDOW_OPS = ["close", "minimize", "maximize", "restore", "focus", "left", "right"]
 ACCENTS = ["blue", "orange", "green", "violet"]
 
@@ -51,6 +52,7 @@ Allowed actions (use only these, in the order they should run):
 - {{"op": "window", "do": one of {WINDOW_OPS}, "app": an app above or "this" for the focused window}}
 - {{"op": "app_tab", "app": "settings" | "diag" | "security", "tab": a tab name}}  opens the app on that tab.
   Tabs: {APP_TABS}
+- {{"op": "query", "what": one of {QUERIES}}}  live system data; put {{result}} in the reply to say it
 - {{"op": "desk", "to": 1-4 or "next" or "prev"}}   switch virtual desktop
 - {{"op": "calc_seq", "keys": "calculator keys, only 0-9 + - * / = C, start with C, end with ="}}
   The calculator works on integers and evaluates left to right, e.g. "C12*3+4=".
@@ -118,6 +120,10 @@ def validate_plan(obj):
             if app not in APP_TABS or tab not in APP_TABS[app]:
                 raise ValueError("unknown app tab")
             out.append(f"app_tab:{app},{tab}")
+        elif op == "query":
+            if a.get("what") not in QUERIES:
+                raise ValueError("unknown query")
+            out.append(f"query:{a['what']}")
         elif op == "desk":
             to = str(a.get("to", ""))
             if to not in ("1", "2", "3", "4", "next", "prev"):
