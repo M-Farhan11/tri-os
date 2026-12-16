@@ -33,11 +33,6 @@ bool is_dark = true;
 int wallpaper_preset = 0;
 int clip_x0 = 0, clip_y0 = 0, clip_x1 = 1024, clip_y1 = 768;
 
-inline uint32_t blend_pixel(uint32_t dst, uint32_t src, uint8_t a) {
-    uint32_t rb = (((src & 0xFF00FFu) * a) + ((dst & 0xFF00FFu) * (255u - a))) >> 8;
-    uint32_t g  = (((src & 0x00FF00u) * a) + ((dst & 0x00FF00u) * (255u - a))) >> 8;
-    return 0xFF000000u | (rb & 0xFF00FFu) | (g & 0x00FF00u);
-}
 }  // namespace
 
 const Theme& gfx_theme() { return is_dark ? dark_theme : light_theme; }
@@ -87,13 +82,7 @@ void gfx_alpha_rect(int x, int y, int w, int h, uint32_t color, uint8_t alpha) {
     if (x0 >= x1 || y0 >= y1) return;
     uint32_t* buf = fb_backbuffer();
     int stride = fb_width();
-    for (int row = y0; row < y1; row++) {
-        uint32_t* p = buf + row * stride + x0;
-        for (int col = x0; col < x1; col++) {
-            *p = blend_pixel(*p, color, alpha);
-            p++;
-        }
-    }
+    for (int row = y0; row < y1; row++) asm_blend_row(buf + row * stride + x0, color, alpha, static_cast<uint32_t>(x1 - x0));
 }
 
 void gfx_stroke_rect(int x, int y, int w, int h, uint32_t color) {

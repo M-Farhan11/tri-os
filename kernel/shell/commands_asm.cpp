@@ -94,6 +94,16 @@ void c_fill(uint32_t* dst, uint32_t color, uint32_t n) {
     for (uint32_t i = 0; i < n; i++) d[i] = color;
 }
 
+void c_blend(uint32_t* dst, uint32_t color, uint32_t a, uint32_t n) {
+    volatile uint32_t* d = dst;
+    for (uint32_t i = 0; i < n; i++) {
+        uint32_t p = d[i];
+        uint32_t rb = (((color & 0xFF00FFu) * a) + ((p & 0xFF00FFu) * (255u - a))) >> 8;
+        uint32_t g = (((color & 0x00FF00u) * a) + ((p & 0x00FF00u) * (255u - a))) >> 8;
+        d[i] = 0xFF000000u | (rb & 0xFF00FFu) | (g & 0x00FF00u);
+    }
+}
+
 uint32_t c_strlen(const char* s) {
     const volatile char* p = s;
     uint32_t n = 0;
@@ -130,6 +140,13 @@ void cmd_bench(const Args&) {
               [] { c_copy(bench_a, bench_b, 16384); });
     bench_row("fill 64 KB", [] { asm_fill32(bench_a, 0xFF336699u, 16384); },
               [] { c_fill(bench_a, 0xFF336699u, 16384); });
+    bench_row("blend 64 KB", [] { asm_blend_row(bench_a, 0xFF336699u, 96, 16384); },
+              [] { c_blend(bench_a, 0xFF336699u, 96, 16384); });
+    // Same input through both: the Assembly blend must match C bit for bit.
+    for (uint32_t i = 0; i < 256; i++) bench_a[i] = bench_b[i] = i * 0x01030507u;
+    asm_blend_row(bench_a, 0xFF80C040u, 77, 256);
+    c_blend(bench_b, 0xFF80C040u, 77, 256);
+    kprintf("blend check      %s\n", memcmp(bench_a, bench_b, 1024) == 0 ? "asm == C" : "MISMATCH");
     bench_row("strlen 4 KB", [] { volatile size_t n = strlen(bench_text); (void)n; },
               [] { volatile uint32_t n = c_strlen(bench_text); (void)n; });
 }

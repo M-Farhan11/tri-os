@@ -40,4 +40,5 @@ uint64_t asm_rdtsc();  // CPU clock cycles since reset (EDX:EAX)
 
 // pixel.asm
 void asm_fill32(uint32_t* dst, uint32_t color, uint32_t count);  // REP STOSD
+void asm_blend_row(uint32_t* dst, uint32_t color, uint32_t alpha, uint32_t count);
 }
