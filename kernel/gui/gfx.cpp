@@ -145,6 +145,10 @@ void gfx_draw_wallpaper() {
 
 void gfx_draw_char(int x, int y, char c, uint32_t fg, int scale) {
     const uint8_t* g = font_glyph8x8(c);
+    if (scale == 1 && x >= clip_x0 && x + 8 <= clip_x1 && y >= clip_y0 && y + 16 <= clip_y1) {
+        asm_glyph_blit(fb_backbuffer() + y * fb_width() + x, static_cast<uint32_t>(fb_width()), g, fg);
+        return;  // fully visible: Assembly fast path; clipped or scaled glyphs take the loop below
+    }
     for (int row = 0; row < 8; row++) {
         uint8_t bits = g[row];
         for (int col = 0; col < 8; col++) {

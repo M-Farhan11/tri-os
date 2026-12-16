@@ -7,6 +7,7 @@ section .text
 
 global asm_fill32
 global asm_blend_row
+global asm_glyph_blit
 
 ; void asm_fill32(uint32_t* dst, uint32_t color, uint32_t count)
 ; REP STOSD stores EAX at [EDI] and advances EDI by 4, ECX times: one
@@ -67,6 +68,55 @@ asm_blend_row:
     dec ecx
     jnz .pixel
 .done:
+    pop edi
+    pop esi
+    pop ebx
+    pop ebp
+    ret
+
+; void asm_glyph_blit(uint32_t* dst, uint32_t stride, const uint8_t glyph[8], uint32_t fg)
+; Draws an 8x8 font glyph doubled vertically to 8x16 (every UI label). For each
+; glyph row, SHL moves the next pixel's bit into the carry flag and JNC skips
+; transparent pixels. The 8 columns are unrolled with a macro: a loop would spend
+; more on its own compare-and-jump than on the pixels.
+%macro GLYPH_PIXEL 1                ; %1 = column 0..7
+    shl ebx, 1
+    jnc %%skip
+    mov [edi + %1 * 4], eax         ; this row
+    mov [ebp + %1 * 4], eax         ; and the one below: 2x vertical scale
+%%skip:
+%endmacro
+
+asm_glyph_blit:
+    push ebp
+    push ebx
+    push esi
+    push edi
+    mov edi, [esp + 20]             ; dst: top-left pixel in the back buffer
+    mov edx, [esp + 24]
+    shl edx, 2                      ; stride in bytes (4 bytes per pixel)
+    mov esi, [esp + 28]             ; glyph rows, MSB = leftmost pixel
+    mov eax, [esp + 32]             ; fg
+    mov ecx, 8                      ; glyph rows
+.row:
+    lea ebp, [edi + edx]            ; the row below: an address allows only one base + one index
+    movzx ebx, byte [esi]
+    inc esi
+    test ebx, ebx
+    jz .next_row                    ; blank row (common: glyph tops and bottoms)
+    shl ebx, 24                     ; bit 7 to bit 31, so SHL sets CF for each pixel
+    GLYPH_PIXEL 0
+    GLYPH_PIXEL 1
+    GLYPH_PIXEL 2
+    GLYPH_PIXEL 3
+    GLYPH_PIXEL 4
+    GLYPH_PIXEL 5
+    GLYPH_PIXEL 6
+    GLYPH_PIXEL 7
+.next_row:
+    lea edi, [edi + edx * 2]        ; down two framebuffer rows
+    dec ecx
+    jnz .row
     pop edi
     pop esi
     pop ebx

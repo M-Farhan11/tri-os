@@ -44,4 +44,5 @@ void asm_sha256_compress(uint32_t state[8], const uint8_t block[64]);
 // pixel.asm
 void asm_fill32(uint32_t* dst, uint32_t color, uint32_t count);  // REP STOSD
 void asm_blend_row(uint32_t* dst, uint32_t color, uint32_t alpha, uint32_t count);
+void asm_glyph_blit(uint32_t* dst, uint32_t stride, const uint8_t glyph[8], uint32_t fg);  // 8x8 -> 8x16
 }

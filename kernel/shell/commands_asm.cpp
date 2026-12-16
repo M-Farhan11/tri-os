@@ -104,6 +104,15 @@ void c_blend(uint32_t* dst, uint32_t color, uint32_t a, uint32_t n) {
     }
 }
 
+void c_glyph(uint32_t* dst, uint32_t stride, const uint8_t* g, uint32_t fg) {
+    volatile uint32_t* d = dst;
+    for (uint32_t row = 0; row < 8; row++)
+        for (uint32_t col = 0; col < 8; col++)
+            if (g[row] & (0x80u >> col)) d[row * 2 * stride + col] = d[(row * 2 + 1) * stride + col] = fg;
+}
+
+const uint8_t BENCH_GLYPH[8] = {0x18, 0x3C, 0x66, 0x66, 0x7E, 0x66, 0x66, 0x00};  // "A"
+
 uint32_t c_strlen(const char* s) {
     const volatile char* p = s;
     uint32_t n = 0;
@@ -147,6 +156,13 @@ void cmd_bench(const Args&) {
     asm_blend_row(bench_a, 0xFF80C040u, 77, 256);
     c_blend(bench_b, 0xFF80C040u, 77, 256);
     kprintf("blend check      %s\n", memcmp(bench_a, bench_b, 1024) == 0 ? "asm == C" : "MISMATCH");
+    bench_row("256 glyphs", [] { for (uint32_t i = 0; i < 256; i++) asm_glyph_blit(bench_a + (i & 15) * 8, 128, BENCH_GLYPH, 0xFFFFFFFFu); },
+              [] { for (uint32_t i = 0; i < 256; i++) c_glyph(bench_a + (i & 15) * 8, 128, BENCH_GLYPH, 0xFFFFFFFFu); });
+    memset(bench_a, 0, 128 * 16 * 4);
+    memset(bench_b, 0, 128 * 16 * 4);
+    asm_glyph_blit(bench_a, 128, BENCH_GLYPH, 0xFFFFFFFFu);
+    c_glyph(bench_b, 128, BENCH_GLYPH, 0xFFFFFFFFu);
+    kprintf("glyph check      %s\n", memcmp(bench_a, bench_b, 128 * 16 * 4) == 0 ? "asm == C" : "MISMATCH");
     bench_row("strlen 4 KB", [] { volatile size_t n = strlen(bench_text); (void)n; },
               [] { volatile uint32_t n = c_strlen(bench_text); (void)n; });
 }
