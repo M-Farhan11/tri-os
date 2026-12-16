@@ -12,6 +12,8 @@ global memcpy
 global memmove
 global memset
 global memcmp
+global fast_fill_rect32
+global fast_blit_rgba32
 
 ; void* memcpy(void* dest, const void* src, size_t count)
 memcpy:
@@ -70,12 +72,48 @@ memset:
     mov ebp, esp
     push edi
     mov edi, [ebp + 8]
-    mov al, [ebp + 12]
+    movzx eax, byte [ebp + 12]
+    imul eax, 0x01010101          ; replicate fill byte across all 4 lanes
     mov ecx, [ebp + 16]
+    mov edx, ecx
+    shr ecx, 2
     cld
+    rep stosd
+    mov ecx, edx
+    and ecx, 3
     rep stosb
     mov eax, [ebp + 8]
     pop edi
+    pop ebp
+    ret
+
+; void fast_fill_rect32(uint32_t* dst, uint32_t color, uint32_t dwords)
+fast_fill_rect32:
+    push ebp
+    mov ebp, esp
+    push edi
+    mov edi, [ebp + 8]
+    mov eax, [ebp + 12]
+    mov ecx, [ebp + 16]
+    cld
+    rep stosd
+    pop edi
+    pop ebp
+    ret
+
+; void fast_blit_rgba32(uint32_t* dst, const uint32_t* src, uint32_t dwords)
+fast_blit_rgba32:
+    push ebp
+    mov ebp, esp
+    push esi
+    push edi
+    mov edi, [ebp + 8]
+    mov esi, [ebp + 12]
+    mov ecx, [ebp + 16]
+    cld
+    rep movsd
+    pop edi
+    pop esi
     pop ebp
     ret
 
