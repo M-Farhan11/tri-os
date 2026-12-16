@@ -45,6 +45,7 @@ APP_TABS = {
     "diag": ["overview", "processes", "hardware", "storage", "network", "kernel", "security", "report"],
     "security": ["overview", "integrity", "firewall", "events", "accounts", "roadmap"],
 }
+COPY_APPS = ["calc", "editor", "browser", "terminal", "mypc"]  # apps with a Ctrl+C source
 QUERIES = ["cpu", "mem", "disk", "net", "tasks", "uptime", "time", "windows", "security"]
 WINDOW_OPS = ["close", "minimize", "maximize", "restore", "focus", "left", "right"]
 ACCENTS = ["blue", "orange", "green", "violet"]
@@ -59,6 +60,7 @@ Allowed actions (use only these, in the order they should run):
   Tabs: {APP_TABS}
 - {{"op": "look", "question": "..."}}  ONLY when the user asks about what is on the screen ("what's on my
   screen", "read this error"): the bridge takes a screenshot and answers from it
+- {{"op": "copy_from", "app": one of {COPY_APPS}}}  copies that app's result/text/URL to the clipboard
 - {{"op": "type_text", "text": "..."}}  dictation: types the words into the Text Editor (opens it)
 - {{"op": "remind", "minutes": 1-1440, "text": "what to remind"}}  a desktop notification and spoken reminder later
 - {{"op": "query", "what": one of {QUERIES}}}  live system data; put {{result}} in the reply to say it
@@ -135,6 +137,10 @@ def validate_plan(obj):
             if app not in APP_TABS or tab not in APP_TABS[app]:
                 raise ValueError("unknown app tab")
             out.append(f"app_tab:{app},{tab}")
+        elif op == "copy_from":
+            if a.get("app") not in COPY_APPS:
+                raise ValueError("nothing to copy from that app")
+            out.append(f"copy_from:{a['app']}")
         elif op == "type_text":
             text = " ".join(str(a.get("text", "")).split())[:200]
             if not text or not text.isprintable():
@@ -347,6 +353,10 @@ def fast_route(text, context=""):
     if m := re.fullmatch(r"(?:type|write|dictate)(?: this)?(?: in(?:to)? the editor)?:? (.{1,200})", text.strip(), re.I):
         if not re.search(r"\b(?:and then|then open|and open)\b", m.group(1), re.I):  # compound: let the LLM plan
             return [f"type_text:{' '.join(m.group(1).split())}"], "Typed it in the editor."
+    if m := re.fullmatch(rf"copy (?:the |my )?(this|that|{_APP_RE})(?: result| text| url| address| output| answer)?", t):
+        app = focus if m.group(1) in ("this", "that") else APP_WORDS[m.group(1)]
+        if app in COPY_APPS:
+            return [f"copy_from:{app}"], "Copied to the clipboard."
     if m := re.fullmatch(r"remind me in (\d{1,4}) (minutes?|mins?|hours?) to (.{1,80})", t):
         minutes = int(m.group(1)) * (60 if m.group(2).startswith("hour") else 1)
         if 1 <= minutes <= 1440:

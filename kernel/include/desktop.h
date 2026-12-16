@@ -47,6 +47,7 @@ void desktop_run();  // initializes graphics/mouse and enters the desktop loop
 void desktop_open_app(AppId app);
 void desktop_open_editor_file(const char* path);
 int editor_append(const char* text);  // Alex dictation; returns characters added
+const char* app_copy_text(AppId app, char* buf, int cap);  // what Ctrl+C copies from an app
 void desktop_open_image_file(const char* path);
 void desktop_open_mypc_dir(const char* path);
 void desktop_open_settings_tab(int tab);

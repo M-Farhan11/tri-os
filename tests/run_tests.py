@@ -711,6 +711,9 @@ def test_alex_assistant_executes_and_respects_lock(qemu, image):
             bridge.plans.append("ID=11\nACT=type_text:Hello from Alex\nSAY=ok\n")
             ack = bridge.wait_ack()
             assert ack.get("ok") == "1" and ack.get("res") == "15", ack
+            bridge.plans.append("ID=12\nACT=copy_from:editor\nSAY=ok\n")
+            ack = bridge.wait_ack()
+            assert ack.get("ok") == "1" and ack.get("res") == "copied", ack
             # Disallowed op is refused, not executed.
             bridge.plans.append("ID=2\nACT=format_disk:all\nSAY=x\n")
             ack = bridge.wait_ack()

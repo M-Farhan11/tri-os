@@ -4,6 +4,7 @@
 #include "desktop.h"
 #include "asmlib.h"
 #include "audio.h"
+#include "clipboard.h"
 #include "auth.h"
 #include "keyboard.h"
 #include "kstat.h"
@@ -254,6 +255,14 @@ bool run_action(const char* act, char* res, int cap, uint32_t id, const char* sa
         ui_fmt_s(line, lp, LOG_COLS, " characters into the editor");
         int rp = 0;
         ui_fmt_u(res, rp, cap, static_cast<uint32_t>(added));
+    } else if (strcmp(op, "copy_from") == 0) {  // same path as Ctrl+C in that app
+        AppId app = desktop_app_from_key(arg);
+        char buf[CLIP_TEXT];
+        const char* text = app == AppId::Count ? nullptr : app_copy_text(app, buf, sizeof(buf));
+        if (!text || !*text) { shell_copy(res, cap, "nothing to copy there"); return false; }
+        clip_copy(app, text);
+        ui_fmt_s(line, lp, LOG_COLS, "Copied from "); ui_fmt_s(line, lp, LOG_COLS, arg);
+        shell_copy(res, cap, "copied");  // never echo the text: it would be spoken and logged
     } else if (strcmp(op, "notify") == 0) {  // reminder toast: printable text only, length capped
         char text[81]; int t = 0;
         for (const char* c = arg; *c && t < 80; c++) text[t++] = (*c >= 32 && *c < 127) ? *c : ' ';

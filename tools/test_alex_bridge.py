@@ -165,6 +165,17 @@ class DictationTests(unittest.TestCase):
             ab.validate_plan({"actions": [{"op": "type_text", "text": ""}], "reply": ""})
 
 
+class CopyTests(unittest.TestCase):
+    def test_fast_path(self):
+        self.assertEqual(ab.fast_route("copy the calculator result")[0], ["copy_from:calc"])
+        self.assertEqual(ab.fast_route("copy this", "focus=browser;wins=browser*")[0], ["copy_from:browser"])
+        self.assertIsNone(ab.fast_route("copy this", "focus=settings/Network;wins=settings*"))
+
+    def test_validation(self):
+        with self.assertRaises(ValueError):
+            ab.validate_plan({"actions": [{"op": "copy_from", "app": "security"}], "reply": ""})
+
+
 class FastRouteTests(unittest.TestCase):
     def test_exact_commands_skip_the_llm(self):
         cases = {
