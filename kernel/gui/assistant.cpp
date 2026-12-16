@@ -4,6 +4,7 @@
 #include "desktop.h"
 #include "asmlib.h"
 #include "audio.h"
+#include "integrity.h"
 #include "clipboard.h"
 #include "auth.h"
 #include "keyboard.h"
@@ -415,6 +416,17 @@ const char* alex_badge() {
     return "Alex Ready";
 }
 
+// Security counters as last delivered to the bridge. Zero at boot, so failures before the first
+// sign-in are reported on the first poll. Only a poll that reached the bridge advances them.
+struct SecuritySnapshot { uint32_t fim, login_fail; bool integrity_bad; };
+SecuritySnapshot sec_reported = {};
+
+SecuritySnapshot security_now() {
+    const IntegrityReport& ir = integrity_last();
+    return {kstats.fim_violations, kstats.login_fail,
+            ir.manifest && !(ir.boot_ok && ir.kernel_ok && ir.runtime_ok)};
+}
+
 // What the user is looking at, sent with every poll so the bridge can resolve "this", "here",
 // "go back to settings" without a round trip: focus=settings/Network;wins=settings*,calc;desk=1;cpu=12;mem=30
 void screen_context(char* out, int cap) {
@@ -430,6 +442,16 @@ void screen_context(char* out, int cap) {
     diag_load(&cpu, &mem);
     ui_fmt_s(out, p, cap, ";cpu="); ui_fmt_u(out, p, cap, static_cast<uint32_t>(cpu));
     ui_fmt_s(out, p, cap, ";mem="); ui_fmt_u(out, p, cap, static_cast<uint32_t>(mem));
+    // New security events since the last delivered poll: the bridge speaks them once.
+    SecuritySnapshot now = security_now();
+    bool fim = now.fim > sec_reported.fim, login = now.login_fail > sec_reported.login_fail;
+    bool integ = now.integrity_bad && !sec_reported.integrity_bad;
+    if (fim || login || integ) {
+        ui_fmt_s(out, p, cap, ";alert=");
+        if (fim) { ui_fmt_s(out, p, cap, "fim:"); ui_fmt_u(out, p, cap, now.fim); ui_fmt_s(out, p, cap, ","); }
+        if (login) { ui_fmt_s(out, p, cap, "login:"); ui_fmt_u(out, p, cap, now.login_fail - sec_reported.login_fail); ui_fmt_s(out, p, cap, ","); }
+        if (integ) ui_fmt_s(out, p, cap, "integrity:1,");
+    }
     if (auth_is_locked()) ui_fmt_s(out, p, cap, ";locked");  // the bridge must not promise actions
 }
 
@@ -439,13 +461,15 @@ void alex_tick() {
     char path[400]; int p = 0;
     ui_fmt_s(path, p, sizeof(path), "/next?user=");
     url_append(path, p, sizeof(path), auth_username());
-    char ctx[200];
+    char ctx[240];
+    SecuritySnapshot sec = security_now();
     screen_context(ctx, sizeof(ctx));
     ui_fmt_s(path, p, sizeof(path), "&ctx=");
     url_append(path, p, sizeof(path), ctx);
     const char* body = bridge_get(path);
     bool was = alex.online;
     alex.online = body != nullptr;
+    if (body) sec_reported = sec;  // delivered: report only newer events next time
     if (alex.online != was) add_log(alex.online ? Who::Act : Who::Err,
                                     alex.online ? "Bridge connected at 10.0.2.2:8765" : "Bridge disconnected");
     if (body) execute_plan(const_cast<char*>(body));  // also refreshes host_state

@@ -669,6 +669,21 @@ def find_wake(text):
 
 
 # --------------------------------------------------------------------------- task queue + server
+def security_alert_text(alert):
+    """'fim:2,login:3,' -> one spoken sentence; unknown keys are ignored."""
+    parts = dict(kv.split(":", 1) for kv in alert.split(",") if ":" in kv)
+    said = []
+    if parts.get("login", "").isdigit():
+        n = int(parts["login"])
+        said.append(f"{n} failed sign-in attempt{'s' if n != 1 else ''}")
+    if parts.get("fim", "").isdigit():
+        n = int(parts["fim"])
+        said.append(f"{n} protected file{'s' if n != 1 else ''} changed")
+    if parts.get("integrity") == "1":
+        said.append("the measured boot check failed")
+    return f"Security alert: {' and '.join(said)}. Open Security Center for details." if said else ""
+
+
 class Bridge:
     def __init__(self, router=None, speak_fn=speak, record_fn=record_utterance, stt_fn=transcribe,
                  screen_fn=screen_png, vision_fn=describe_screen):
@@ -816,7 +831,13 @@ class Bridge:
     def next_body(self, user, ctx=""):
         self.guest_user = user or self.guest_user
         if ctx:
+            ctx, _, alert = ctx.partition(";alert=")
             self.context = ctx[:200]
+            if alert:  # TriOS sends each new security event once; say it without blocking the poll
+                text = security_alert_text(alert)
+                if text:
+                    log(f"security alert: {alert}")
+                    threading.Thread(target=self.speak, args=(text,), daemon=True).start()
         self.last_poll = time.time()
         keys = ",".join(k for k, env in (("gemini", "GEMINI_API_KEY"), ("groq", "GROQ_API_KEY"))
                         if os.environ.get(env)) or "none"

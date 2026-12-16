@@ -628,6 +628,7 @@ class FakeAlexBridge:
         import urllib.parse
         self.plans, self.acks = [], []
         self.ctx = ""
+        self.alerts = []
         bridge = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
@@ -637,6 +638,8 @@ class FakeAlexBridge:
                 body = "STATE=idle\nKEYS=none\nNONE\n"
                 if url.path == "/next":
                     bridge.ctx = q.get("ctx", bridge.ctx)
+                    if ";alert=" in bridge.ctx:
+                        bridge.alerts.append(bridge.ctx.split(";alert=", 1)[1])
                 if url.path == "/next" and bridge.plans:
                     body = bridge.plans.pop(0)
                 elif url.path == "/ack":
@@ -726,6 +729,14 @@ def test_alex_assistant_executes_and_respects_lock(qemu, image):
             bridge.plans.append("ID=3\nACT=open_app:terminal\nSAY=x\n")
             ack = bridge.wait_ack()
             assert ack.get("ok") == "0" and ack.get("res") == "locked", ack
+            # A wrong unlock password is reported to the bridge once, as a security alert.
+            vm.type("wrongpass\n")
+            deadline = time.time() + 6
+            while not bridge.alerts and time.time() < deadline:
+                time.sleep(0.2)
+            assert bridge.alerts and bridge.alerts[0].startswith("login:1"), bridge.alerts
+            time.sleep(1.5)
+            assert len(bridge.alerts) == 1, bridge.alerts  # not repeated on later polls
     finally:
         bridge.close()
 

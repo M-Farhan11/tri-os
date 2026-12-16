@@ -5,6 +5,7 @@
 import json
 import os
 import sys
+import threading
 import unittest
 import urllib.error
 
@@ -174,6 +175,21 @@ class CopyTests(unittest.TestCase):
     def test_validation(self):
         with self.assertRaises(ValueError):
             ab.validate_plan({"actions": [{"op": "copy_from", "app": "security"}], "reply": ""})
+
+
+class SecurityAlertTests(unittest.TestCase):
+    def test_alert_is_spoken_and_kept_out_of_context(self):
+        spoken = []
+        done = threading.Event()
+        b = ab.Bridge(router=ab.Router([("groq", lambda p: "{}")]), speak_fn=lambda t: (spoken.append(t), done.set()))
+        b.next_body("admin", "focus=desktop;wins=;desk=1;cpu=1;mem=9;alert=login:3,fim:1,")
+        done.wait(2)
+        self.assertEqual(spoken, ["Security alert: 3 failed sign-in attempts and 1 protected file changed. "
+                                  "Open Security Center for details."])
+        self.assertNotIn("alert", b.context)
+
+    def test_unknown_alert_is_silent(self):
+        self.assertEqual(ab.security_alert_text("bogus:1,"), "")
 
 
 class FastRouteTests(unittest.TestCase):
