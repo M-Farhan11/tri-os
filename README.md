@@ -124,9 +124,11 @@ sudo apt install -y git nasm clang lld llvm qemu-system-x86 make python3
 
 ## Documentation
 
-- [Plan & Milestones](plan.md): Full project inventory, feature checkboxes, roadmap, and pending work
+- [Idea & Scope](idea.md): Original vision, current coverage, and remaining virtual gaps
+- [Technical Context](context.md): Core invariants, internal coupling, and safe extension recipes
+- [Architecture (HLD & LLD)](architecture.md): Layering, memory/disk maps, IDT/GDT/syscalls, and internal APIs
+- [AI Assistant ("Alex") Blueprint](ai_assistant.md): Gemini primary + Groq fallback voice agent roadmap
 - [Developer Handoff](HANDOFF.md): Latest changes, build commands, verified tests, and known issues
-- [Technical Architecture](TECHNICAL_ARCHITECTURE.md): Memory map, paging layout, HAL drivers, and GUI stack
-- [Security Audit](SECURITY_AUDIT.md): Security posture, fixed vulnerabilities, and open hardening items
-- [Testing Report](TESTING_REPORT.md): Build artifacts and full `34/34` QEMU test breakdown
-- [Viva Guide](docs/viva.md) · [Setup & Build](SETUP_AND_BUILD.md) · [Usage](docs/usage.md) · [Architecture](docs/architecture.md) · [Current State](docs/current-state.md) · [Team](docs/team.md)
+- [Plan & Milestones](plan.md): Full project inventory, feature checkboxes, roadmap, and pending work
+- [Technical Architecture](TECHNICAL_ARCHITECTURE.md) · [Security Audit](SECURITY_AUDIT.md) · [Testing Report](TESTING_REPORT.md)
+- [Viva Guide](docs/viva.md) · [Setup & Build](SETUP_AND_BUILD.md) · [Usage](docs/usage.md) · [Current State](docs/current-state.md) · [Team](docs/team.md)
