@@ -32,6 +32,9 @@ Files live in memory and disappear on reboot.
 
 ## Setup
 
+New here? Follow the [usage guide](docs/usage.md). The programs you need are listed in
+[requirements.txt](requirements.txt).
+
 **Windows:** install [MSYS2](https://www.msys2.org), then run
 `powershell -ExecutionPolicy Bypass -File scripts/setup.ps1`, or run this in the
 "MSYS2 UCRT64" terminal:
@@ -60,6 +63,7 @@ On Windows, use the "MSYS2 UCRT64" terminal and quote the folder path in `cd` if
 
 ## Documentation
 
+- [Usage](docs/usage.md): install, start, test and change the project
 - [Vision](docs/vision.md): why this project exists and what is out of scope
 - [Architecture](docs/architecture.md): layers, boot sequence, memory map
 - [Design](docs/design.md): the choices made and the reasons
