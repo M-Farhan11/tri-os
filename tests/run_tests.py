@@ -287,6 +287,76 @@ def test_file_limit(vm):
     equal(vm.run("write extra x"), "")
 
 
+def ticks_used(vm, name):
+    """The TICKS column of `ps` for the first task with this name."""
+    for line in vm.run("ps").splitlines():
+        if line.split()[1] == name:
+            return int(line.split()[3])
+    raise AssertionError(f"no task {name!r}")
+
+
+def test_preemption(vm):
+    vm.ready()
+    before = vm.run("mem")
+    check(vm.run("ps"), "0  shell", "running")
+    equal(vm.run("start counter"), "Started counter as task 1\n")
+    first = ticks_used(vm, "counter")  # this program never gives up the CPU itself
+    time.sleep(0.5)
+    equal(vm.run("echo still here"), "still here\n")
+    assert ticks_used(vm, "counter") > first, "the counter got no CPU time"
+    check(vm.run("memtest"), "Memory test passed")
+    equal(vm.run("kill 1"), "Task 1 stopped\n")
+    assert "counter" not in vm.run("ps")
+    equal(vm.run("mem"), before)  # the stack was freed
+
+
+def test_sleeping_task(vm):
+    vm.ready()
+    vm.run("start clock")
+    time.sleep(1)
+    check(vm.run("ps"), "1  clock      sleeping")
+    assert ticks_used(vm, "clock") < 10, "a sleeping task must not use the CPU"
+    # Character cells at the top right of the screen: white on blue digits.
+    check(vm.run("hexdump 0xb808e 16"), "30 1f 30 1f 3a 1f 30 1f 30 1f 3a 1f 30 1f")
+
+
+def test_task_finishes(vm):
+    vm.ready()
+    before = vm.run("mem")
+    start = len(vm.output())
+    vm.run("start countdown")
+    check(vm.wait_for("countdown: finished", start), "countdown: 3", "countdown: 2", "countdown: 1")
+    check(vm.run("ps"), "1  countdown  finished")
+    equal(vm.run("kill 1"), "Task 1 stopped\n")
+    equal(vm.run("mem"), before)
+
+
+def test_task_errors(vm):
+    vm.ready()
+    equal(vm.run("kill 0"), "The shell cannot be stopped\n")
+    for task in ("1", "8", "-1", "99999"):
+        equal(vm.run("kill " + task), f"No task with id {task}\n")
+    check(vm.run("kill abc"), "Not a task id")
+    check(vm.run("kill"), "Usage: kill <id>")
+    check(vm.run("start nope"), "Unknown program: nope")
+
+
+def test_many_tasks(vm):
+    vm.ready()
+    before = vm.run("mem")
+    for i in range(1, 8):
+        equal(vm.run("start counter"), f"Started counter as task {i}\n")
+    check(vm.run("start clock"), "too many tasks")
+    equal(vm.run("echo ok"), "ok\n")  # seven busy tasks and the shell still answers
+    equal(vm.run("kill 4"), "Task 4 stopped\n")
+    equal(vm.run("start clock"), "Started clock as task 4\n")
+    for i in range(1, 8):
+        vm.run(f"kill {i}")
+    equal(vm.run("mem"), before)
+    vm.type("crash\n")
+    check(vm.wait_for("System halted."), "Divide error")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--qemu", default="qemu-system-i386")

@@ -1,5 +1,8 @@
 // RAM file system: a flat list of named files kept on the heap. No directories,
 // and everything is lost on reboot.
+//
+// Changes are safe between tasks, but a File pointer is only valid until that
+// file changes. Today only the shell task uses files.
 #pragma once
 #include <stdint.h>
 

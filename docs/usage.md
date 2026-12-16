@@ -32,7 +32,7 @@ A QEMU window opens with the `trios>` prompt. Click in it to type.
 |---|---|
 | `make` | Build only |
 | `make run` | Build if needed, then start |
-| `make test` | Run the 16 automated tests |
+| `make test` | Run the 21 automated tests |
 | `make debug` | Start paused, waiting for GDB on port 1234 |
 | `make clean` | Delete build output |
 
@@ -41,7 +41,7 @@ A QEMU window opens with the `trios>` prompt. Click in it to type.
 2. `boot/stage2.asm` shows the logo and progress bar, reads the memory map, enables A20, loads the kernel and
    switches the CPU to 32-bit protected mode.
 3. `kernel/arch/entry.asm` sets up the stack and calls `kernel_main`.
-4. `kernel/kernel.cpp` starts the drivers, interrupts, heap and file system.
+4. `kernel/kernel.cpp` starts the drivers, interrupts, heap, file system and scheduler.
 5. `kernel/shell/shell.cpp` shows the prompt and runs commands.
 
 More detail: [architecture.md](architecture.md) and [design.md](design.md).
@@ -52,7 +52,7 @@ Type these in the QEMU window, in order.
 | # | Type | Expected |
 |---|---|---|
 | 1 | *(just boot)* | The logo and a bar that reaches 100%, then `TriOS` and its version, `Boot OK`, then `trios>` |
-| 2 | `help` | Four groups: System, Assembly, Memory, Files |
+| 2 | `help` | Five groups: System, Assembly, Memory, Files, Tasks |
 | 3 | `echo Hello COAL` | `Hello COAL` |
 | 4 | Up and Down arrows | Earlier commands come back |
 | 5 | `color yellow blue`, `clear` | Blue screen, yellow text. Undo: `color lightgray black`, `clear` |
@@ -66,9 +66,12 @@ Type these in the QEMU window, in order.
 | 13 | `rm a.txt`, `cat a.txt` | `a.txt: file not found` |
 | 14 | `uptime`, twice | The time goes up |
 | 15 | `abc` | `Unknown command: abc (type 'help')` |
-| 16 | `reboot`, then `ls` | Boots again; only `welcome.txt` is left |
-| 17 | `crash` | Red panic screen, `Divide error`. It stays frozen on purpose: close the window |
-| 18 | `make run` again, then `halt` | The window closes |
+| 16 | `start clock`, `start counter` | A clock and a running number at the top right |
+| 17 | `echo hi`, then `ps` twice | The shell still answers; the counter's ticks go up |
+| 18 | `kill 2`, `kill 0` | `Task 2 stopped`, then `The shell cannot be stopped` |
+| 19 | `reboot`, then `ls` | Boots again; only `welcome.txt` is left |
+| 20 | `crash` | Red panic screen, `Divide error`. It stays frozen on purpose: close the window |
+| 21 | `make run` again, then `halt` | The window closes |
 
 `make test` checks most of this automatically and should end with all tests passed.
 

@@ -92,7 +92,11 @@ extern "C" void interrupt_dispatch(const InterruptFrame* frame) {
 
     int irq = static_cast<int>(frame->vector) - IRQ_BASE;
     if (is_spurious(irq)) return;
-    if (handlers[irq]) handlers[irq]();
+
+    // Tell the controller it may send the next one. This comes before the
+    // handler because the timer handler may switch to another task and return
+    // much later. Handlers still cannot nest: interrupts stay off until IRETD.
     if (irq >= 8) outb(PIC2, PIC_EOI);
-    outb(PIC1, PIC_EOI);  // tell the controller it may send the next one
+    outb(PIC1, PIC_EOI);
+    if (handlers[irq]) handlers[irq]();
 }

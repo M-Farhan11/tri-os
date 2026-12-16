@@ -11,7 +11,7 @@ freestanding C++ on top. Supported platform: QEMU (`qemu-system-i386`).
 
 ## Layout
 - `boot/` stage 1 and stage 2 bootloader (16-bit, then 32-bit)
-- `kernel/` `arch/` CPU, `drivers/`, `mm/` heap, `fs/` RAM files, `shell/`, `lib/`, `include/`
+- `kernel/` `arch/` CPU, `drivers/`, `mm/` heap, `fs/` RAM files, `task/` scheduler, `shell/`, `lib/`, `include/`
 - `asmlib/` Assembly routines called from C++
 - `tests/run_tests.py` drives QEMU and checks serial output
 
@@ -21,6 +21,7 @@ freestanding C++ on top. Supported platform: QEMU (`qemu-system-i386`).
 - Declare Assembly functions `extern "C"`.
 - No standard library, exceptions, RTTI, floating point or SSE.
 - No 64-bit `/` or `%` in C++: they need libgcc, which is not linked.
+- Wrap changes to shared data in `InterruptLock` (cpu.h): the timer can switch tasks anywhere.
 - Interrupt handlers stay short and never allocate memory.
 - Comment the *why*, especially in Assembly. Students must explain it in a viva.
 - Keep paths in the Makefile relative: the project folder may contain spaces.

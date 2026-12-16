@@ -8,6 +8,7 @@
 #include "ramfs.h"
 #include "serial.h"
 #include "shell.h"
+#include "task.h"
 #include "timer.h"
 #include "version.h"
 #include "vga.h"
@@ -34,6 +35,7 @@ extern "C" void kernel_main() {
 
     heap_init();
     fs_init();
+    task_init();
     cpu_enable_interrupts();
     shell_run();
 }
