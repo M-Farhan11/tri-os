@@ -154,6 +154,17 @@ class ReminderTests(unittest.TestCase):
         self.assertIsNone(ab.fast_route("remind me in 2000 hours to x"))
 
 
+class DictationTests(unittest.TestCase):
+    def test_fast_path_keeps_original_case(self):
+        self.assertEqual(ab.fast_route("Type: Meeting at 5 PM with Hamza")[0], ["type_text:Meeting at 5 PM with Hamza"])
+
+    def test_validation(self):
+        self.assertEqual(ab.validate_plan({"actions": [{"op": "type_text", "text": "hi  there"}], "reply": ""})[0],
+                         ["type_text:hi there"])
+        with self.assertRaises(ValueError):
+            ab.validate_plan({"actions": [{"op": "type_text", "text": ""}], "reply": ""})
+
+
 class FastRouteTests(unittest.TestCase):
     def test_exact_commands_skip_the_llm(self):
         cases = {

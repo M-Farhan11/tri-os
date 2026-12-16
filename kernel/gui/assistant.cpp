@@ -246,6 +246,14 @@ bool run_action(const char* act, char* res, int cap, uint32_t id, const char* sa
     } else if (strcmp(op, "sys_status") == 0) {
         sys_status(res, cap);
         shell_copy(line, LOG_COLS, res);
+    } else if (strcmp(op, "type_text") == 0) {  // dictation goes only into the Text Editor
+        if (!open_app_by_name("editor")) { shell_copy(res, cap, "editor unavailable"); return false; }
+        int added = editor_append(arg);
+        if (!added) { shell_copy(res, cap, "editor is full or text empty"); return false; }
+        ui_fmt_s(line, lp, LOG_COLS, "Typed "); ui_fmt_u(line, lp, LOG_COLS, static_cast<uint32_t>(added));
+        ui_fmt_s(line, lp, LOG_COLS, " characters into the editor");
+        int rp = 0;
+        ui_fmt_u(res, rp, cap, static_cast<uint32_t>(added));
     } else if (strcmp(op, "notify") == 0) {  // reminder toast: printable text only, length capped
         char text[81]; int t = 0;
         for (const char* c = arg; *c && t < 80; c++) text[t++] = (*c >= 32 && *c < 127) ? *c : ' ';

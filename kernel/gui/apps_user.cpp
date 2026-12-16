@@ -898,6 +898,19 @@ void click_calc(int rx, int ry, int cw, int ch) {
 }
 }  // namespace
 
+// Alex dictation: append printable text to the editor buffer (bounded), never into the terminal.
+int editor_append(const char* text) {
+    int len = static_cast<int>(strlen(ed.text)), added = 0;
+    if (len > 0 && ed.text[len - 1] != '\n' && ed.text[len - 1] != ' ' && len < static_cast<int>(sizeof(ed.text)) - 1)
+        ed.text[len++] = ' ';
+    for (const char* c = text; *c && len < static_cast<int>(sizeof(ed.text)) - 1; c++)
+        if (*c >= ' ' && *c < 0x7F) { ed.text[len++] = *c; added++; }
+    ed.text[len] = '\0';
+    ed.focus = 0;
+    shell_copy(ed.status, sizeof(ed.status), "Dictated by Alex");
+    return added;
+}
+
 void apps_init_state() {
     shell_copy(mypc.status, sizeof(mypc.status), "Double-click folder/file to open");
     mypc.selected = -1;

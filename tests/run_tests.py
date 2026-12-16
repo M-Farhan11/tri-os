@@ -707,6 +707,10 @@ def test_alex_assistant_executes_and_respects_lock(qemu, image):
             # Screen context arrives with every poll: Settings is in front on its Network tab.
             time.sleep(1)
             assert "focus=settings/Network" in bridge.ctx and "wins=" in bridge.ctx, bridge.ctx
+            # Dictation lands in the Text Editor only.
+            bridge.plans.append("ID=11\nACT=type_text:Hello from Alex\nSAY=ok\n")
+            ack = bridge.wait_ack()
+            assert ack.get("ok") == "1" and ack.get("res") == "15", ack
             # Disallowed op is refused, not executed.
             bridge.plans.append("ID=2\nACT=format_disk:all\nSAY=x\n")
             ack = bridge.wait_ack()
