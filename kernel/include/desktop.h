@@ -34,7 +34,7 @@ struct Window {
 };
 
 constexpr int MAX_WINDOWS = 10;
-constexpr int TASKBAR_H = 44;
+constexpr int TASKBAR_H = 48;
 constexpr int DESKTOPS = 4;
 
 // Boot screen (kernel/gui/bootsplash.cpp): kernel_main() reports each real init stage.
