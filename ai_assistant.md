@@ -15,8 +15,13 @@
 | Voice out: Windows System.Speech / macOS `say` / Linux `espeak` | IMPLEMENTED | bridge `speak()` |
 | Guest client: polling, plan execution, acks, approval bar, audit, lock refusal | TESTED | `kernel/gui/assistant.cpp`, `test_alex_assistant_executes_and_respects_lock` |
 | UI: taskbar pill + status strip, Alex window, provider badge | VERIFIED | `desktop.cpp`, `assistant.cpp` |
+| Window control: close / minimize / maximize / restore / front / snap any app, switch desktops (`window`, `desk`) | TESTED | `desktop_window_op`, QEMU plans ID 4-5 |
+| App tabs: "open the network tab" in Settings, Security Center, Diagnostics (`app_tab`) | TESTED | `ui_tab_lookup`, QEMU plans ID 6-7 |
+| Live queries: cpu, mem, disk, net, tasks, uptime, time, windows, security (`query`) answered in a spoken sentence | TESTED | `diag_query`, `answer_from_data`, QEMU plans ID 8-9 |
+| Screen context on every poll (focused app/tab, windows, desktop, cpu, mem, locked) and a six-turn memory | TESTED | `screen_context`, `Bridge.history` |
+| Speed: exact commands answered instantly without the LLM, kept-alive HTTPS (2-6 s → 0.3-0.5 s per call), 100 ms polling while busy, early speech | TESTED | `fast_route`, `Pool`, `POLL_BUSY` |
 
-Wire protocol (guest ⇄ bridge): `GET /next?user=` → `STATE=`, `KEYS=`, `ID=`, `PROVIDER=`, `HEARD=`, `ACT=op:arg` (repeatable), `SAY=` (with `{user}`/`{result}`); guest replies `GET /ack?id=&ok=0|1&res=`. Typed prompts: `GET /prompt?user=&text=`; mic: `GET /listen`. Keys setup: [ALEX_KEYS_SETUP.txt](ALEX_KEYS_SETUP.txt). Security: [SECURITY.md](SECURITY.md).
+Wire protocol (guest ⇄ bridge): `GET /next?user=&ctx=focus=settings/Network;wins=settings*,calc-;desk=1;cpu=12;mem=30` → `STATE=`, `KEYS=`, `ID=`, `PROVIDER=`, `HEARD=`, `ACT=op:arg` (repeatable), `SAY=` (with `{user}`/`{result}`); guest replies `GET /ack?id=&ok=0|1&res=`. Typed prompts: `GET /prompt?user=&text=`; mic: `GET /listen`. Keys setup: [ALEX_KEYS_SETUP.txt](ALEX_KEYS_SETUP.txt). Security: [SECURITY.md](SECURITY.md).
 
 The sections below are the original blueprint, kept for the viva.
 
@@ -234,6 +239,9 @@ Tracing every single hop from speech to spoken response:
    - Calculator parser `calc_seq` accepts strictly `[0-9+\-*/=C]` (no buffer overflows).
    - Host Bridge binds ONLY to `127.0.0.1:8765` (never `0.0.0.0`) so LAN attackers cannot inject commands into QEMU!
 4. **Audit Trail:** Every executed Alex intent records `audit_log("ALEX_ACT", action_summary)` inside `system/audit.log`.
+5. **Validated plans only (v2):** the LLM never sends raw commands. Every action is checked against fixed lists in the bridge (`APPS`, `WINDOW_OPS`, `APP_TABS`, `QUERIES`) and again in the guest, which rejects unknown apps, tabs and topics with `ok=0`. `query` is read-only; window and tab actions use the same paths as the mouse.
+6. **Fast path is exact (v2):** `fast_route` matches whole utterances only ("open the terminal", "close this", "go to the firewall tab"). A compound or ambiguous request ("open settings and turn on dark mode", a tab name two apps share) always goes to the LLM.
+7. **No promises while locked (v2):** the guest reports `locked` in its screen context, and the bridge then waits for the guest's answer instead of speaking an early "Done".
 
 ---
 
