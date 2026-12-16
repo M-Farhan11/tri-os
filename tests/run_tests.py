@@ -205,6 +205,31 @@ def test_halt(vm):
     vm.wait_for_exit()
 
 
+def test_calc(vm):
+    vm.ready()
+    for expression, expected in {
+        "2 + 3": "5 (0x00000005)", "2 - 3": "-1 (0xffffffff)", "-6 * 7": "-42 (0xffffffd6)",
+        "-7 / 2": "-3 (0xfffffffd) remainder -1", "17 % 5": "2 (0x00000002)",
+        "0x10 + 1": "17 (0x00000011)", "5 / 0": "Error: division by zero",
+        "2147483647 + 1": "Error: the result does not fit in 32 bits",
+        "-2147483648 / -1": "Error: the result does not fit in 32 bits",
+        "65536 * 65536": "Error: the result does not fit in 32 bits",
+        "4294967296 + 1": "Not a 32-bit number. Use decimal or 0x hexadecimal.",
+        "12a + 1": "Not a 32-bit number. Use decimal or 0x hexadecimal.",
+        "1 ? 1": "Unknown operator: ?",
+    }.items():
+        equal(vm.run("calc " + expression), expected + "\n")
+    check(vm.run("calc 1"), "Usage: calc <a> <+ - * / %> <b>")
+
+
+def test_asm_commands(vm):
+    vm.ready()
+    check(vm.run("cpuid"), "Vendor:", "Features: fpu")
+    check(vm.run("regs"), "cs=0008 ds=0010 ss=0010", "eip=0010", "IF=1 DF=0")
+    equal(vm.run("strlen hello world"), "11\n")
+    check(vm.run("strlen"), "Usage: strlen <text>")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--qemu", default="qemu-system-i386")
