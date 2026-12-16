@@ -294,6 +294,13 @@ def test_asm_commands(vm):
     check(vm.run("regs"), "cs=0008 ds=0010 ss=0010", "eip=001", "IF=1 DF=0")
     equal(vm.run("strlen hello world"), "11\n")
     check(vm.run("strlen"), "Usage: strlen <text>")
+    out = vm.run("disasm asm_fill32")
+    check(out, "57", "push edi", "mov edi, [esp+0x8]", "rep stosd", "pop edi", "ret")
+    check(vm.run("disasm asm_rdtsc"), "0f31", "rdtsc")
+    out = vm.run("disasm asm_sha256_compress 40")
+    check(out, "bswap eax", "ror eax, 0x7", "shr edx, 0x3")
+    check(vm.run("disasm 0x10"), "inside the kernel image")
+    check(vm.run("disasm nothing"), "Unknown routine")
     out = vm.run("bench")
     check(out, "asm cycles", "memcpy 64 KB", "fill 64 KB", "blend 64 KB", "blend check      asm == C",
           "256 glyphs", "glyph check      asm == C", "strlen 4 KB")

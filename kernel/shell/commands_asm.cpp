@@ -1,6 +1,7 @@
 // Commands that demonstrate the Assembly toolkit in asmlib/.
 #include "asmlib.h"
 #include "console.h"
+#include "disasm.h"
 #include "parse.h"
 #include "shell.h"
 
@@ -113,6 +114,59 @@ void cmd_regs(const Args&) {
 
 void cmd_strlen(const Args& args) { kprintf("%u\n", strlen(args.rest(1))); }
 
+// ---- disasm: read back the kernel's own machine code ----
+extern "C" char __kernel_end[];
+
+struct Routine { const char* name; const void* addr; };
+const Routine routines[] = {
+    {"memcpy", reinterpret_cast<const void*>(memcpy)}, {"memset", reinterpret_cast<const void*>(memset)},
+    {"strlen", reinterpret_cast<const void*>(strlen)}, {"strcmp", reinterpret_cast<const void*>(strcmp)},
+    {"asm_add", reinterpret_cast<const void*>(asm_add)}, {"asm_div", reinterpret_cast<const void*>(asm_div)},
+    {"asm_cpuid", reinterpret_cast<const void*>(asm_cpuid)}, {"asm_rdtsc", reinterpret_cast<const void*>(asm_rdtsc)},
+    {"asm_fill32", reinterpret_cast<const void*>(asm_fill32)},
+    {"asm_blend_row", reinterpret_cast<const void*>(asm_blend_row)},
+    {"asm_glyph_blit", reinterpret_cast<const void*>(asm_glyph_blit)},
+    {"asm_sha256_compress", reinterpret_cast<const void*>(asm_sha256_compress)},
+};
+
+void cmd_disasm(const Args& args) {
+    const char* want = args.values[1];
+    uint32_t addr = 0, count = 0;
+    bool by_name = false;
+    for (const Routine& r : routines)
+        if (strcmp(want, r.name) == 0) { addr = reinterpret_cast<uint32_t>(r.addr); by_name = true; }
+    if (!by_name && !parse_u32(want, addr)) {
+        kprintf("Unknown routine. Try:");
+        for (const Routine& r : routines) kprintf(" %s", r.name);
+        kprintf("\n");
+        return;
+    }
+    if (args.count > 2 && (!parse_u32(args.values[2], count) || count == 0 || count > 64)) {
+        kprintf("Count must be 1-64\n");
+        return;
+    }
+    // Only the kernel image is known to be mapped; anything else could page-fault.
+    uint32_t end = reinterpret_cast<uint32_t>(__kernel_end);
+    if (addr < 0x100000u || addr >= end - 16) {
+        kprintf("Address must be inside the kernel image (0x100000-0x%x)\n", end - 16);
+        return;
+    }
+    // A named routine runs to its first RET; an address shows 16 instructions unless told.
+    uint32_t limit = count ? count : by_name ? 64 : 16;
+    for (uint32_t i = 0; i < limit && addr < end - 16; i++) {
+        char text[64];
+        const uint8_t* code = reinterpret_cast<const uint8_t*>(addr);
+        int len = disasm_one(code, addr, text, sizeof(text));
+        kprintf("%08x  ", addr);
+        for (int b = 0; b < 7; b++) {
+            if (b < len) kprintf("%02x", code[b]); else kprintf("  ");
+        }
+        kprintf("%s %s\n", len > 7 ? "+" : " ", text);
+        addr += static_cast<uint32_t>(len);
+        if (by_name && !count && code[0] == 0xC3) break;
+    }
+}
+
 // ---- bench: the same job in Assembly and in plain C, timed in CPU cycles with RDTSC ----
 uint32_t bench_a[16384], bench_b[16384];  // 64 KB each
 char bench_text[4096];
@@ -208,6 +262,7 @@ const Command commands[] = {
     {"regs", "regs", "Show the CPU registers and flags", 0, cmd_regs},
     {"strlen", "strlen <text>", "Count characters with REPNE SCASB", 1, cmd_strlen},
     {"bench", "bench", "Time Assembly routines against plain C with RDTSC", 0, cmd_bench},
+    {"disasm", "disasm <routine|0xaddr> [count]", "Disassemble kernel machine code", 1, cmd_disasm},
 };
 }  // namespace
 
