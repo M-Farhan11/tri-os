@@ -3,6 +3,45 @@
 States follow `plan.md`: NOT STARTED, PLANNED, IN PROGRESS, IMPLEMENTED, TESTED, VERIFIED, BLOCKED.
 "BLOCKED" means the QEMU `i386` target or the 448 KB kernel budget prevents it without a larger redesign.
 
+## Alex v2 + COAL performance (IN PROGRESS, branch `feat/alex-v2`, one commit per line)
+
+Order approved: A → B → D → E → C → F. Every row is one commit that builds with 0 warnings and passes tests.
+
+| ID | Commit | Guardrail / test |
+|---|---|---|
+| A1 | Window control service (close, minimize, maximize, snap, focus, desktop switch) + Alex `window` op | QEMU test: Alex closes Calculator |
+| A2 | App tab navigation service (Settings, Diagnostics, Security Center) + Alex `app_tab` op | QEMU test: Settings opens on Network |
+| A3 | Live system queries (cpu, mem, disk, net, tasks, uptime, windows, security) + Alex `query` op | QEMU test: query returns task list |
+| A4 | Screen context sent with each poll (focused app, tab, windows, desk, cpu, mem) | Bridge unit test: context in prompt |
+| A5 | Data answers: query results sent back to the LLM for a natural spoken answer | Bridge unit test |
+| A6 | Conversation memory (last 6 turns) for follow-ups | Bridge unit test |
+| B1 | Instant local fast path for exact commands (no LLM) | Bridge unit test |
+| B2 | Persistent HTTPS connections to Groq/Gemini | Live latency log |
+| B3 | Adaptive guest polling (100 ms while the bridge is busy) | QEMU Alex test |
+| B4 | Shorter end-of-speech silence, speak before guest execution when no result is needed | Live latency log |
+| D1 | `asm_rdtsc` + `bench` command (C vs Assembly cycles) | CLI test |
+| D2 | `asm_fill32` (`rep stosd`) for rectangle fills | bench + GUI tests |
+| D3 | `asm_blend_row` integer alpha blending | bench equality check |
+| D4 | SHA-256 compression in Assembly | `sectest` vectors |
+| D5 | `asm_glyph_blit` text rendering | GUI tests |
+| D6 | Extended `cpuinfo` (brand, cache, features, measured MHz) | CLI test |
+| D7 | `disasm` command (common x86 opcodes) | CLI test decodes `memcpy` |
+| E1 | Cursor-only redraw on mouse moves | bench frame cycles |
+| E2 | Present only changed regions | bench frame cycles |
+| E3 | Remove forced 250 ms full redraw; timed regions only | Idle CPU measured in Diagnostics |
+| C1 | On-demand screen vision (QMP screendump → Gemini), `look` intent | Bridge unit test |
+| C2 | Timers and reminders (`remind`, Alex `remind` op) | CLI test |
+| C3 | Dictation into Text Editor (Alex `note` op) | QEMU Alex test |
+| C4 | Clipboard ops for Alex (copy result, read clipboard) | QEMU Alex test |
+| C5 | Proactive security alerts spoken by Alex | Bridge unit test |
+| F1 | `alex <request>` terminal command | CLI test |
+| F2 | `win`, `top`, `sysinfo` commands (reuse A1/A3) | CLI test |
+| F3 | `head`, `tail`, `wc`, `find` | CLI test |
+
+Alex guardrails for every new op: allowlisted op names, argument validation in both bridge and kernel,
+read-only ops run at once, state-changing ops (`window close`, kill, file writes) are audited, shell
+commands outside the read-only list still need the Allow click, and nothing runs while locked.
+
 ## Next (PLANNED)
 | Item | Area | Notes |
 |---|---|---|
