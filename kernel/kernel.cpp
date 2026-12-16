@@ -2,6 +2,7 @@
 #include "bootinfo.h"
 #include "console.h"
 #include "cpu.h"
+#include "heap.h"
 #include "interrupts.h"
 #include "keyboard.h"
 #include "serial.h"
@@ -30,6 +31,7 @@ extern "C" void kernel_main() {
     kprintf("Boot OK: %u memory regions reported by the BIOS\n", info->count);
     kprintf("Type 'help' to list the commands.\n");
 
+    heap_init();
     cpu_enable_interrupts();
     shell_run();
 }
