@@ -21,17 +21,17 @@ All colors are **32-bit `0xAARRGGBB` ARGB** integers defined in `dark_theme` and
 
 | Token | Dark Theme (`is_dark = true`) | Light Theme (`is_dark = false`) | Purpose |
 |---|---|---|---|
-| `bg_top` / `bg_bottom` | `0xFF0B1220` / `0xFF172554` | `0xFFBAE6FD` / `0xFF60A5FA` | Default Indigo desktop gradient |
-| `surface` | `0xFF111827` | `0xFFF8FAFC` | Window body, popovers, login card |
-| `surface_alt` | `0xFF1E293B` | `0xFFE2E8F0` | Toolbars, sidebars, inputs, tray chips |
-| `surface_hover` | `0xFF283548` | `0xFFCBD5E1` | Interactive hover & active subtle fill |
-| `border` | `0xFF334155` | `0xFFCBD5E1` | 1 px neutral panel & button borders |
+| `bg_top` / `bg_bottom` | `0xFF0A1428` / `0xFF112A46` | `0xFFBAE6FD` / `0xFF60A5FA` | Default Windows 11 Bloom desktop gradient |
+| `surface` | `0xFF202020` | `0xFFF8FAFC` | Window body, popovers, login card |
+| `surface_alt` | `0xFF2B2B2B` | `0xFFE2E8F0` | Toolbars, sidebars, inputs, tray chips |
+| `surface_hover` | `0xFF383838` | `0xFFCBD5E1` | Interactive hover & active subtle fill |
+| `border` | `0xFF3A3A3A` | `0xFFCBD5E1` | 1 px neutral panel & button borders |
 | `border_focus` | Synced with `accent` | Synced with `accent` | Focused inputs, active windows, hovered outlines |
-| `text` | `0xFFF8FAFC` | `0xFF0F172A` | Primary readable text (>= 4.5:1 contrast) |
-| `text_muted` | `0xFF94A3B8` | `0xFF475569` | Secondary labels, hints, headers |
-| `accent` | User-selectable (default `0xFF3B82F6`) | Default `0xFF2563EB` | Primary actions, selection, active underline |
-| `taskbar` / `taskbar_border` | `0xFF0F172A` / `0xFF1E293B` | `0xFFE2E8F0` / `0xFFCBD5E1` | Bottom 44 px taskbar & 1 px top edge |
-| `title_active` / `title_inactive` | `0xFF1E293B` / `0xFF131C2E` | `0xFFF1F5F9` / `0xFFE2E8F0` | Focused vs unfocused 28 px window titlebar |
+| `text` | `0xFFF3F3F3` | `0xFF0F172A` | Primary readable text (>= 4.5:1 contrast) |
+| `text_muted` | `0xFFA6A6A6` | `0xFF475569` | Secondary labels, hints, headers |
+| `accent` | User-selectable (default `0xFF0078D4`) | Default `0xFF2563EB` | Primary actions, selection, active underline |
+| `taskbar` / `taskbar_border` | `0xFF1C1C1C` / `0xFF303030` | `0xFFE2E8F0` / `0xFFCBD5E1` | Bottom 48 px taskbar & 1 px top edge |
+| `title_active` / `title_inactive` | `0xFF1F1F1F` / `0xFF171717` | `0xFFF1F5F9` / `0xFFE2E8F0` | Focused vs unfocused 28 px window titlebar |
 | `danger` | `0xFFEF4444` | `0xFFDC2626` | Close `X`, Delete, Power Off, errors |
 | `success` | `0xFF22C55E` | `0xFF16A34A` | Passed checks, Security OK, `[LOCAL]` badge |
 | `warning` | `0xFFF59E0B` | `0xFFD97706` | Unencrypted `[HTTP]` warning, notices |
@@ -72,24 +72,25 @@ All colors are **32-bit `0xAARRGGBB` ARGB** integers defined in `dark_theme` and
 ## 5. Desktop, Window & App Layout Grid
 
 ### Screen Geometry (`1024 × 768`)
-- **Desktop Work Area:** `x: 0..1024`, `y: 0..724` (`fb_height() - TASKBAR_H`).
+- **Desktop Work Area:** `x: 0..1024`, `y: 0..720` (`fb_height() - TASKBAR_H`).
 - **Desktop Icon Grid:** Column stride `92 px`, row stride `96 px`, starting at `(20, 20)` (`6` rows per column), `32×32` icons inside `82×76` hover/selection boxes.
-- **Taskbar (`TASKBAR_H = 44 px`, `y: 724..768`):**
-  - Left zone: `Start` (`82×30` at `x=8`, 4-pane logo + `"  Start"`), `Search` (`72×30` at `x=96`), **Alex pill** (`72×30` at `x=176`, `IconId::Assistant` + `"Alex"`, `2 px` status strip at `y+34`: `t.text_muted` bridge offline, `t.accent` ready, `t.success` listening/working), `5` Pinned Quick-Launch icons (`32×30`, step `36 px` at `x=256` (`PINNED_X`): `My PC`, `Terminal`, `Browser`, `Settings`, `Image Viewer`).
-  - Center zone: Running app pills for the **current virtual desktop only** (`80×30`, step `84 px`, ending at `PILLS_END = 702`), displaying a **`3 px` `t.accent` bottom underline** on the focused window and **`2 px` `t.text_muted`** underline on open unfocused/minimized windows.
-  - Desktop switcher: `Desk N` button (`60×30` at `x=708`); click cycles desktops `1..4` (`DESKTOPS = 4`).
-  - Right System Tray (`x=772..1016`): `Net` (`28×30`), `Audio` (`28×30`), `Screenshot` camera (`28×30`), `Bell + Unread Counter` (`36×30`), `RTC Clock` (`106×30`, `HH:MM`).
+- **Taskbar (`TASKBAR_H = 48 px`, `y: 720..768`):**
+  - Left telemetry cluster (`152×34` at `x=8`): live `TriOS <free>MB` RAM & `e1000` connection status (click opens Diagnostics).
+  - Centered dock (`x=240..768`): `Start` (`36×32` 4-pane logo), rounded `Search` pill (`128×32`), **Alex pill** (`66×32` with `2 px` live bridge strip), `5` Pinned Quick-Launch icons (`My PC`, `Terminal`, `Browser`, `Settings`, `Image Viewer`) + running unpinned app icons (`34×32`, active `3 px` `t.accent` / `2 px` muted underline).
+  - Right System Tray (`x=776..1016`): `Desk N` switcher (`54×32`), `Net`, `Audio`, `Screenshot`, `Bell`, stacked `HH:MM` / `MM/DD` clock (`64×36`).
 
 ### Window Anatomy (`kernel/gui/desktop.cpp`)
 - **Drop Shadow:** Dual translucent pass (`+4px @ alpha 55`, `+2px @ alpha 45`).
 - **Frame:** `4 px` rounded rect (`t.surface`), `1 px` border (`t.border_focus` if top Z-order, else `t.border`).
 - **Titlebar (`TITLE_H = 28 px`):** Left `16×16` app icon (`+8, +6`), title (`+30, +6`), right-aligned window buttons (`24×20` step `28 px`: `_` Minimize, `[]` Maximize/Restore, `X` Close in `danger`).
 - **Client Clip Rect:** `(w.x + 1, w.y + 29, w.w - 2, w.h - 30)` enforced via `gfx_set_clip()` before invoking `app_draw()`.
-- **Snapping:** Releasing a titlebar drag at the left/right screen edge snaps to that half (`512×724`); at the top edge it maximizes. Dragging a snapped window restores its floating size under the pointer. `Alt+Left/Right/Up/Down` do the same from the keyboard.
+- **Snapping:** Releasing a titlebar drag at the left/right screen edge snaps to that half (`512×720`); at the top edge it maximizes. Dragging a snapped window restores its floating size under the pointer. `Alt+Left/Right/Up/Down` do the same from the keyboard.
 - **Resize Grip:** `16×16` hit zone at bottom-right with 3 diagonal grip dots (`min 320×220`, clamped inside screen above taskbar).
 
 ### Overlay Panels
-- **Start Menu (`390×468`, above Start button):** `48 px` user profile banner (`User` icon, username, `Admin`/`Standard User`, `Lock`, `Logout`), 2-column app launcher grid (`178×30` tiles, row stride `START_ROW = 34`, 7 rows for 13 apps), `3` recent app pills, `46 px` power strip (`Recovery`, `Restart`, `Power Off`).
+- **Start Menu (`520×496`, centered above Taskbar):** live Search box, `Pinned` 6-column grid + `All apps >` toggle, `Recent` real `TRFS v2` entries, and bottom profile + `Lock` / `Logout` / `Power` (`Recovery`, `Restart`, `Shut Down`) footer.
+- **My PC (`720×460`):** Multi-tab header (`This PC`, `+`) -> Nav & Breadcrumb bar (`<`, `>`, `^`, `R`, `Search This PC`) -> Command Ribbon (`+File`, `+Dir`, `Copy`, `Cut`, `Paste`, `Ren`, `Del`, `Sort`, `Details`) -> `148 px` Tree Sidebar (`ui_nav_item`) + **This PC** Drives Overview (`Local Disk (C:)` + `RAM Table (R:)` capacity cards + Pinned folders) or live Directory/Search list.
+- **Settings (`700×520`):** User profile + live `"Find a setting"` box + `ui_nav_item` category rail (`Home` default dashboard with `Recommended settings`, live `Firewall`/`Auto-Lock` toggles via `ui_toggle`, Storage/RAM meters, and clickable wallpaper/theme swatches, plus 11 full system tabs).
 - **Global Search (`440×340`):** Live case-insensitive filter across Apps, `TRFS v2` files/dirs, Settings tabs, and Shell commands.
 - **Notification Center (`300×280`) & RTC Calendar (`220×120`):** Anchored cleanly bottom-right above Tray (`fb_height() - TASKBAR_H - h - 6`).
 - **Clipboard History (`380×300`, centered above taskbar, `Ctrl+Alt+V`):** up to 6 entries as `ui_btn` rows (click = copy again), privacy note in `t.text_muted`, retention `Off / 5 / 10`, `Clear` (`danger`).
@@ -105,7 +106,7 @@ All colors are **32-bit `0xAARRGGBB` ARGB** integers defined in `dark_theme` and
 
 - **My PC (`720×460`):** Top storage usage banner -> `114 px` left `Places` sidebar + right `Up` / Path / Search bar -> Action toolbar (`+File`, `+Dir`, `Copy`, `Cut`, `Paste`, `Ren`, `Del`, `Sort`, `Prop`) -> `NAME | SIZE | ACL` scrollable file table + optional `Properties` card.
 - **Terminal (`680×420`):** Top quick-command chips (`ls`, `mem`, `ps`, `net`, `dmesg`, `sectest`, `help`, `68×22` step `72`) + `^`/`v` scroll -> dark `#0B101B` log viewport with `ui_scrollbar` and `#38BDF8` cyan command prompts -> `<user>@trios:/<cwd>$ ` input box + `Run` / `Clear`. Supports `Up`/`Down` history and `Tab` completion.
-- **Browser (`760×480`):** Tab strip (`+`, `Home`, `x`) -> `< > Rel [URL] Go BM Save Hist` -> Viewport (`about:home` Start Page OR scrolled text/HTML-stripped page with `ui_scrollbar`) -> Bottom bar (`Bookmarks`, `Clear Data`, `[LOCAL]` / `[HTTP]` / `[HTTPS N/A]` protocol indicator, status text, `^`/`v` scroll).
+- **Browser (`760×480`):** Tab strip (`Home`, `+`, `x`) -> `< > Rel [URL / Search] Go BM Save Hist` -> Viewport (`about:home` Start Page with `example.com`, `info.cern.ch`, `Live Weather`, `Web Search` OR readable HTML-parsed page with `301/302` redirects, clickable links strip, and `ui_scrollbar`) -> Bottom bar (`Bookmarks`, `Clear Data`, `[LOCAL]` / `[HTTP]` / `[HTTPS->Bridge]` / `[HTTPS N/A]` protocol indicator, status text, `^`/`v` scroll).
 - **Image Viewer (`580×420`):** Path box + `Open` + `Capture Screen` -> centered BMP canvas scaling uncompressed 24-bit `.bmp` cleanly (`3×`/`2×`/fit) -> `WxH 24bpp BMP` footer.
 - **Alex (`540×400`):** Header (`IconId::Assistant`, bridge status text, `[GEMINI]` / `[GROQ]` / `[LOCAL]` provider badge in the `[HTTP]` pill grammar, `Listen` primary button) -> transcript (user lines `t.accent`, Alex lines `t.text`, action lines `t.text_muted`, errors `t.danger`) with `ui_scrollbar` -> approval bar for non-read-only commands (`Run: <cmd>` + `Allow` primary / `Deny` danger) -> `ui_box` input + `Send`. See [ai_assistant.md](ai_assistant.md).
 - **System Diagnostics (`780×520`):** Left tab rail (`116×24` `ui_btn`, step `28`: Overview, Processes, Hardware, Storage, Network, Kernel, Security, Report) -> Overview: four metric tiles with 60-sample sparklines in `t.accent`, refresh `1s / 2s / 5s` -> Processes table with `-`/`+` priority and `End Task` (`danger`). Unsupported metrics print `N/A`, never `0`.

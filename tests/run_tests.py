@@ -595,13 +595,13 @@ def test_desktop_apps_and_recovery_security(qemu, image):
         # 2. Sign in as admin -> Capture Screenshot -> Image Viewer opens automatically
         vm.type("trios\n")
         vm.wait_for("desktop: login ok")
-        vm.move_and_click(850, 746)  # Tray Screenshot icon
+        vm.move_and_click(902, 744)  # Tray Screenshot icon
         vm.wait_for("desktop: screenshot ok")
 
         # 3. Start menu -> Lock Screen -> Unlock
-        vm.move_and_click(46, 746)   # Start button
+        vm.move_and_click(258, 744)  # Centered Start button
         time.sleep(0.1)
-        vm.move_and_click(286, 278)  # Start Menu -> Lock
+        vm.move_and_click(573, 687)  # Start Menu -> Lock
         vm.wait_for("desktop: locked")
         vm.type("trios\n")
         vm.wait_for("desktop: unlock ok")
@@ -696,9 +696,9 @@ def test_alex_assistant_executes_and_respects_lock(qemu, image):
             ack = bridge.wait_ack()
             assert ack.get("ok") == "0", ack
             # Locked session: Alex must refuse every action.
-            vm.move_and_click(46, 746)   # Start
+            vm.move_and_click(258, 744)  # Centered Start
             time.sleep(0.1)
-            vm.move_and_click(286, 278)  # Lock
+            vm.move_and_click(573, 687)  # Start Menu -> Lock
             vm.wait_for("desktop: locked")
             bridge.plans.append("ID=3\nACT=open_app:terminal\nSAY=x\n")
             ack = bridge.wait_ack()
