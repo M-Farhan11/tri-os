@@ -6,6 +6,7 @@ so the keyboard driver is tested as well.
 """
 import argparse
 import json
+import re
 import os
 import shutil
 import socket
@@ -293,6 +294,9 @@ def test_asm_commands(vm):
     check(vm.run("regs"), "cs=0008 ds=0010 ss=0010", "eip=001", "IF=1 DF=0")
     equal(vm.run("strlen hello world"), "11\n")
     check(vm.run("strlen"), "Usage: strlen <text>")
+    out = vm.run("bench")
+    check(out, "asm cycles", "memcpy 64 KB", "strlen 4 KB")
+    assert re.search(r"memcpy 64 KB\s+[1-9]\d*\s+[1-9]\d*\s+\d+\.\dx", out), out
 
 
 def test_memory_commands(vm):

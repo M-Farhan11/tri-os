@@ -78,11 +78,61 @@ void cmd_regs(const Args&) {
 
 void cmd_strlen(const Args& args) { kprintf("%u\n", strlen(args.rest(1))); }
 
+// ---- bench: the same job in Assembly and in plain C, timed in CPU cycles with RDTSC ----
+uint32_t bench_a[16384], bench_b[16384];  // 64 KB each
+char bench_text[4096];
+
+// Plain C references. The volatile destination stops the compiler from turning the loops back
+// into calls to our own Assembly routines, so the comparison stays honest.
+void c_copy(uint32_t* dst, const uint32_t* src, uint32_t n) {
+    volatile uint32_t* d = dst;
+    for (uint32_t i = 0; i < n; i++) d[i] = src[i];
+}
+
+uint32_t c_strlen(const char* s) {
+    const volatile char* p = s;
+    uint32_t n = 0;
+    while (p[n]) n++;
+    return n;
+}
+
+using BenchFn = void (*)();
+uint32_t cycles(BenchFn fn) {  // best of 5 runs, so an interrupt in one run does not count
+    uint64_t best = ~0ull;
+    for (int i = 0; i < 5; i++) {
+        uint64_t t = asm_rdtsc();
+        fn();
+        uint64_t d = asm_rdtsc() - t;
+        if (d < best) best = d;
+    }
+    return best > 0xFFFFFFFFull ? 0xFFFFFFFFu : static_cast<uint32_t>(best);
+}
+
+void bench_row(const char* name, BenchFn asm_fn, BenchFn c_fn) {
+    uint32_t a = cycles(asm_fn), c = cycles(c_fn);
+    uint32_t tenth = 0;  // 32-bit only: the kernel has no libgcc for 64-bit division
+    if (a >= 10) { tenth = (c % a) / (a / 10); if (tenth > 9) tenth = 9; }
+    uint32_t x10 = a ? (c / a) * 10 + tenth : 0;
+    kprintf("%-16s %10u %10u   %u.%ux\n", name, a, c, x10 / 10, x10 % 10);
+}
+
+void cmd_bench(const Args&) {
+    for (uint32_t i = 0; i < 16384; i++) bench_b[i] = i * 2654435761u;
+    for (int i = 0; i < 4095; i++) bench_text[i] = static_cast<char>('a' + i % 26);
+    bench_text[4095] = '\0';
+    kprintf("routine           asm cycles   C cycles   speed-up\n");
+    bench_row("memcpy 64 KB", [] { memcpy(bench_a, bench_b, sizeof(bench_a)); },
+              [] { c_copy(bench_a, bench_b, 16384); });
+    bench_row("strlen 4 KB", [] { volatile size_t n = strlen(bench_text); (void)n; },
+              [] { volatile uint32_t n = c_strlen(bench_text); (void)n; });
+}
+
 const Command commands[] = {
     {"calc", "calc <a> <+ - * / %> <b>", "Signed 32-bit arithmetic in Assembly", 3, cmd_calc},
     {"cpuid", "cpuid", "Identify the processor", 0, cmd_cpuid},
     {"regs", "regs", "Show the CPU registers and flags", 0, cmd_regs},
     {"strlen", "strlen <text>", "Count characters with REPNE SCASB", 1, cmd_strlen},
+    {"bench", "bench", "Time Assembly routines against plain C with RDTSC", 0, cmd_bench},
 };
 }  // namespace
 

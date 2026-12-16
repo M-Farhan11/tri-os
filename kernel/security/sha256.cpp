@@ -163,9 +163,8 @@ uint8_t rng_pool[32] = {
 uint32_t rng_counter = 1;
 
 uint32_t read_tsc_low() {
-    uint32_t lo, hi;
-    asm volatile("rdtsc" : "=a"(lo), "=d"(hi));
-    return lo ^ hi;
+    uint64_t t = asm_rdtsc();
+    return static_cast<uint32_t>(t) ^ static_cast<uint32_t>(t >> 32);
 }
 }  // namespace
 

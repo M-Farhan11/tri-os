@@ -43,12 +43,6 @@ struct DiagState {
     char msg[64];
 } dg = {};
 
-uint64_t rdtsc() {
-    uint32_t lo, hi;
-    asm volatile("rdtsc" : "=a"(lo), "=d"(hi));
-    return (static_cast<uint64_t>(hi) << 32) | lo;
-}
-
 const Sample& last_sample() { return dg.hist[(dg.head + HIST - 1) % HIST]; }
 
 void line(char* out, int& p, int cap, const char* label, uint32_t v, const char* unit = "") {
@@ -534,7 +528,7 @@ void audit_timeline(int x, int y, int w, int h, const char* filter, int skip) {
 void diag_sample() {
     uint32_t now = timer_ticks();
     if (dg.last_tick && now - dg.last_tick < INTERVALS[dg.interval_idx]) return;
-    uint64_t tsc = rdtsc();
+    uint64_t tsc = asm_rdtsc();
     if (dg.last_tick) {
         uint32_t dt = now - dg.last_tick;
         Sample s = {};
