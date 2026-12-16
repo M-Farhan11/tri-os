@@ -74,6 +74,24 @@ class VM:
             if "return" in reply:
                 return reply["return"]
 
+    def key(self, name, shift=False):
+        events = [(name, True), (name, False)]
+        if shift:
+            events = [("shift", True), *events, ("shift", False)]
+        self.qmp("input-send-event", events=[
+            {"type": "key", "data": {"down": down, "key": {"type": "qcode", "data": code}}}
+            for code, down in events])
+        time.sleep(0.02)  # the emulated keyboard only queues 16 bytes
+
+    def type(self, text):
+        for c in text:
+            if c in SHIFTED:
+                self.key(SHIFTED[c], shift=True)
+            elif c.isupper():
+                self.key(c.lower(), shift=True)
+            else:
+                self.key(KEYS.get(c, c))
+
     def output(self):
         try:
             with open(self.log, "rb") as f:
@@ -106,6 +124,18 @@ def check(output, *expected):
 
 def test_boot(vm):
     check(vm.wait_for("reported by the BIOS"), "TriOS stage 2", "TriOS kernel", "Boot OK")
+
+
+def test_keyboard(vm):
+    vm.wait_for("reported by the BIOS")
+    vm.type("Hello, World! 1+2*(3-4)=x_\n")
+    vm.wait_for("Hello, World! 1+2*(3-4)=x_\n")
+
+
+def test_exception_shows_panic(vm):
+    vm.wait_for("reported by the BIOS")
+    vm.qmp("inject-nmi")
+    check(vm.wait_for("System halted."), "KERNEL PANIC: Non-maskable interrupt", "vector=2", "eip=0010")
 
 
 def main():
