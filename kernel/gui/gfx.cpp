@@ -134,8 +134,7 @@ void gfx_draw_wallpaper() {
         uint8_t g = static_cast<uint8_t>(g0 + ((g1 - g0) * y) / h);
         uint8_t b = static_cast<uint8_t>(b0 + ((b1 - b0) * y) / h);
         uint32_t col = 0xFF000000u | (r << 16) | (g << 8) | b;
-        uint32_t* row = buf + y * w;
-        for (int x = 0; x < w; x++) row[x] = col;
+        asm_fill32(buf + y * w, col, static_cast<uint32_t>(w));
     }
 
     // Crisp geometric accent bands (clean modern desktop aesthetic).
