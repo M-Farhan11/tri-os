@@ -2,6 +2,7 @@
 #include "asmlib.h"
 #include "console.h"
 #include "keyboard.h"
+#include "ramfs.h"
 #include "vga.h"
 
 namespace {
@@ -23,47 +24,161 @@ const char* history_line(int number) { return history[number % HISTORY_SIZE]; }
 
 void history_add(const char* line) {
     if (history_total > 0 && strcmp(history_line(history_total - 1), line) == 0) return;
-    strcpy(history[history_total % HISTORY_SIZE], line);
+    shell_copy(history[history_total % HISTORY_SIZE], SHELL_LINE_SIZE, line);
     history_total++;
 }
 
 // --- Line editor ---------------------------------------------------------------
-void replace_line(char* line, int& length, const char* text) {
+void replace_line(char* line, int& length, int& cursor, const char* text) {
+    if (cursor < length) vga_move_cursor(length - cursor);
     while (length > 0) {
         console_putc('\b');
         length--;
     }
-    strcpy(line, text);
+    shell_copy(line, SHELL_LINE_SIZE, text);
     length = static_cast<int>(strlen(line));
+    cursor = length;
     console_write(line);
+}
+
+void redraw_vga_tail(const char* line, int start, int length, int move_back) {
+    for (int i = start; i < length; i++) vga_putc(line[i]);
+    if (move_back > 0) {
+        vga_putc(' ');
+        vga_move_cursor(-move_back);
+    }
+}
+
+bool starts_with(const char* text, const char* prefix, int prefix_len) {
+    for (int i = 0; i < prefix_len; i++) {
+        if (text[i] != prefix[i]) return false;
+    }
+    return true;
+}
+
+void try_autocomplete(char* line, int& length, int& cursor) {
+    if (cursor != length) return;  // complete when cursor is at the end of token
+    int start = length;
+    while (start > 0 && line[start - 1] != ' ') start--;
+    int prefix_len = length - start;
+    if (prefix_len == 0) return;
+
+    bool has_space = false;
+    for (int i = 0; i < start; i++) {
+        if (line[i] != ' ') { has_space = true; break; }
+    }
+
+    const char* match = nullptr;
+    int matches = 0;
+    if (!has_space) {
+        for (const CommandGroup* group : groups) {
+            for (int i = 0; i < group->count; i++) {
+                const char* name = group->commands[i].name;
+                if (starts_with(name, line + start, prefix_len)) {
+                    match = name;
+                    matches++;
+                }
+            }
+        }
+    } else {
+        for (int i = 0; i < FS_MAX_FILES; i++) {
+            const File* file = fs_slot(i);
+            if (file && starts_with(file->name, line + start, prefix_len)) {
+                match = file->name;
+                matches++;
+            }
+        }
+    }
+
+    if (matches != 1 || !match) return;
+    const char* rest = match + prefix_len;
+    while (*rest && length < SHELL_LINE_SIZE - 1) {
+        line[length++] = *rest;
+        console_putc(*rest);
+        rest++;
+    }
+    if (!has_space && length < SHELL_LINE_SIZE - 1) {
+        line[length++] = ' ';
+        console_putc(' ');
+    }
+    line[length] = '\0';
+    cursor = length;
 }
 
 void read_line(char* line) {
     int length = 0;
+    int cursor = 0;
     int selected = history_total;  // one past the newest = the line being typed
     line[0] = '\0';
     for (;;) {
         int key = keyboard_read();
         if (key == '\n') {
+            if (cursor < length) vga_move_cursor(length - cursor);
             console_putc('\n');
             return;
         }
         if (key == '\b') {
-            if (length > 0) {
+            if (cursor == 0) continue;
+            if (cursor == length) {
                 line[--length] = '\0';
+                cursor = length;
                 console_putc('\b');
+            } else {
+                vga_move_cursor(-1);
+                for (int i = cursor - 1; i < length; i++) line[i] = line[i + 1];
+                cursor--;
+                length--;
+                redraw_vga_tail(line, cursor, length, length - cursor + 1);
             }
+        } else if (key == KEY_DELETE) {
+            if (cursor < length) {
+                for (int i = cursor; i < length; i++) line[i] = line[i + 1];
+                length--;
+                redraw_vga_tail(line, cursor, length, length - cursor + 1);
+            }
+        } else if (key == KEY_LEFT) {
+            if (cursor > 0) {
+                cursor--;
+                vga_move_cursor(-1);
+            }
+        } else if (key == KEY_RIGHT) {
+            if (cursor < length) {
+                cursor++;
+                vga_move_cursor(1);
+            }
+        } else if (key == KEY_HOME) {
+            if (cursor > 0) {
+                vga_move_cursor(-cursor);
+                cursor = 0;
+            }
+        } else if (key == KEY_END) {
+            if (cursor < length) {
+                vga_move_cursor(length - cursor);
+                cursor = length;
+            }
+        } else if (key == '\t') {
+            try_autocomplete(line, length, cursor);
         } else if (key == KEY_UP) {
-            if (selected > history_first()) replace_line(line, length, history_line(--selected));
+            if (selected > history_first()) replace_line(line, length, cursor, history_line(--selected));
         } else if (key == KEY_DOWN) {
             if (selected < history_total) {
                 selected++;
-                replace_line(line, length, selected == history_total ? "" : history_line(selected));
+                replace_line(line, length, cursor, selected == history_total ? "" : history_line(selected));
             }
         } else if (key >= ' ' && key < 0x7F && length < SHELL_LINE_SIZE - 1) {
-            line[length++] = static_cast<char>(key);
-            line[length] = '\0';
-            console_putc(static_cast<char>(key));
+            if (cursor == length) {
+                line[length++] = static_cast<char>(key);
+                line[length] = '\0';
+                cursor = length;
+                console_putc(static_cast<char>(key));
+            } else {
+                for (int i = length; i >= cursor; i--) line[i + 1] = line[i];
+                line[cursor] = static_cast<char>(key);
+                length++;
+                cursor++;
+                for (int i = cursor - 1; i < length; i++) vga_putc(line[i]);
+                vga_move_cursor(-(length - cursor));
+            }
         }
     }
 }
@@ -72,7 +187,7 @@ void read_line(char* line) {
 // Splits on spaces. words is a copy of line that gets cut into pieces, so line
 // itself stays intact for Args::rest().
 void parse(const char* line, char* words, Args& args) {
-    strcpy(words, line);
+    shell_copy(words, SHELL_LINE_SIZE, line);
     args.count = 0;
     args.line = line;
     int i = 0;
@@ -139,6 +254,25 @@ void shell_help(const Args& args) {
 
 void shell_history() {
     for (int i = history_first(); i < history_total; i++) kprintf("%4d  %s\n", i + 1, history_line(i));
+}
+
+void shell_copy(char* dest, int dest_size, const char* src) {
+    if (!dest || dest_size <= 0) return;
+    int i = 0;
+    if (src) {
+        while (i < dest_size - 1 && src[i]) {
+            dest[i] = src[i];
+            i++;
+        }
+    }
+    dest[i] = '\0';
+}
+
+void shell_exec_line(const char* line) { execute(line); }
+
+const CommandGroup* const* shell_groups(int* out_count) {
+    if (out_count) *out_count = static_cast<int>(sizeof(groups) / sizeof(groups[0]));
+    return groups;
 }
 
 void shell_run() {

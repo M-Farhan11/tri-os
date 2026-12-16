@@ -1,8 +1,12 @@
 // Task commands, and the small demo programs they start.
 #include "asmlib.h"
 #include "console.h"
+#include "cpu.h"
+#include "elf.h"
 #include "parse.h"
+#include "ramfs.h"
 #include "shell.h"
+#include "syscall.h"
 #include "task.h"
 #include "timer.h"
 #include "vga.h"
@@ -55,14 +59,47 @@ void countdown_program() {
     kprintf("\ncountdown: finished\n");
 }
 
+// Ring-3 user-mode helpers placed in .user_text (mapped PAGE_USER read-only).
+[[gnu::section(".user_text"), gnu::noinline]]
+uint32_t user_sys3(uint32_t num, uint32_t a1, uint32_t a2) {
+    uint32_t ret;
+    asm volatile("int $0x80" : "=a"(ret) : "a"(num), "b"(a1), "c"(a2) : "memory");
+    return ret;
+}
+
+[[gnu::section(".user_text")]]
+void userdemo_program() {
+    char msg[24];
+    msg[0] = '\n'; msg[1] = 'u'; msg[2] = 's'; msg[3] = 'e'; msg[4] = 'r';
+    msg[5] = ' '; msg[6] = 'r'; msg[7] = 'i'; msg[8] = 'n'; msg[9] = 'g';
+    msg[10] = '3'; msg[11] = ' '; msg[12] = 'p'; msg[13] = 'i'; msg[14] = 'd';
+    msg[15] = '=';
+    uint32_t pid = user_sys3(SYS_GETPID, 0, 0);
+    msg[16] = static_cast<char>('0' + (pid % 10));
+    msg[17] = '\n';
+    user_sys3(SYS_WRITE, reinterpret_cast<uint32_t>(msg), 18);
+    user_sys3(SYS_EXIT, 0, 0);
+}
+
+// Attempts an illegal write to kernel memory from Ring 3 to prove isolation.
+[[gnu::section(".user_text")]]
+void userfault_program() {
+    volatile uint32_t* kernel_mem = reinterpret_cast<volatile uint32_t*>(0x00100000);
+    *kernel_mem = 0xDEADBEEF;
+    user_sys3(SYS_EXIT, 0, 0);
+}
+
 struct Program {
     const char* name;
     void (*entry)();
+    bool user_mode;
 };
 const Program programs[] = {
-    {"clock", clock_program},
-    {"counter", counter_program},
-    {"countdown", countdown_program},
+    {"clock", clock_program, false},
+    {"counter", counter_program, false},
+    {"countdown", countdown_program, false},
+    {"userdemo", userdemo_program, true},
+    {"userfault", userfault_program, true},
 };
 
 // --- Commands --------------------------------------------------------------------
@@ -77,24 +114,27 @@ const char* state_name(TaskState state) {
 }
 
 void cmd_ps(const Args&) {
-    kprintf("ID  NAME       STATE     TICKS\n");
+    InterruptLock lock;
+    kprintf("ID  NAME       STATE     TICKS  RING\n");
     for (int id = 0; id < MAX_TASKS; id++) {
         const Task* task = task_slot(id);
         if (!task) continue;
         const char* state = id == task_current() ? "running" : state_name(task->state);
-        kprintf("%2d  %-9s  %-8s  %u\n", id, task->name, state, task->ticks_used);
+        kprintf("%2d  %-9s  %-8s  %-5u  %d\n", id, task->name, state,
+                task->ticks_used, task->user_mode ? 3 : 0);
     }
 }
 
 void cmd_start(const Args& args) {
     for (const Program& program : programs) {
         if (strcmp(program.name, args.values[1]) != 0) continue;
-        int id = task_start(program.name, program.entry);
+        int id = program.user_mode ? task_start_user(program.name, program.entry)
+                                   : task_start(program.name, program.entry);
         if (id < 0) kprintf("Cannot start: too many tasks (limit %d) or out of memory\n", MAX_TASKS);
         else kprintf("Started %s as task %d\n", program.name, id);
         return;
     }
-    kprintf("Unknown program: %s (try clock, counter or countdown)\n", args.values[1]);
+    kprintf("Unknown program: %s (try clock, counter, countdown, userdemo or userfault)\n", args.values[1]);
 }
 
 void cmd_kill(const Args& args) {
@@ -110,9 +150,50 @@ void cmd_kill(const Args& args) {
     }
 }
 
+void cmd_mkelf(const Args& args) {
+    static const uint8_t sample_elf[119] = {
+        // Elf32_Ehdr (52 bytes)
+        0x7F, 'E', 'L', 'F', 1, 1, 1, 0,  0, 0, 0, 0, 0, 0, 0, 0,
+        2, 0, 3, 0,  1, 0, 0, 0,
+        0x54, 0x00, 0x00, 0x50,  // e_entry = 0x50000054
+        0x34, 0x00, 0x00, 0x00,  // e_phoff = 52
+        0, 0, 0, 0,  0, 0, 0, 0,
+        52, 0, 32, 0, 1, 0, 0, 0, 0, 0, 0, 0,
+        // Elf32_Phdr (32 bytes)
+        1, 0, 0, 0,              // p_type = PT_LOAD
+        0, 0, 0, 0,              // p_offset = 0
+        0x00, 0x00, 0x00, 0x50,  // p_vaddr = 0x50000000
+        0x00, 0x00, 0x00, 0x50,  // p_paddr
+        119, 0, 0, 0,            // p_filesz = 119
+        119, 0, 0, 0,            // p_memsz = 119
+        5, 0, 0, 0,              // p_flags = PF_R | PF_X
+        0x00, 0x10, 0x00, 0x00,  // p_align = 4096
+        // Ring-3 machine code at 0x50000054 (26 bytes) + message (9 bytes)
+        0xB8, 0x01, 0x00, 0x00, 0x00,              // mov eax, SYS_WRITE
+        0xBB, 0x6E, 0x00, 0x00, 0x50,              // mov ebx, 0x5000006E
+        0xB9, 0x09, 0x00, 0x00, 0x00,              // mov ecx, 9
+        0xCD, 0x80,                                // int 0x80
+        0xB8, 0x03, 0x00, 0x00, 0x00,              // mov eax, SYS_EXIT
+        0xCD, 0x80,                                // int 0x80
+        0xEB, 0xFE,                                // jmp $
+        'E', 'L', 'F', '3', '2', ' ', 'O', 'K', '\n',
+    };
+    FsStatus st = fs_write(args.values[1], reinterpret_cast<const char*>(sample_elf), sizeof(sample_elf));
+    if (st != FsStatus::Ok) kprintf("%s: %s\n", args.values[1], fs_message(st));
+}
+
+void cmd_exec(const Args& args) {
+    int id = -1;
+    ElfStatus st = elf_exec(args.values[1], &id);
+    if (st != ElfStatus::Ok) kprintf("%s: %s\n", args.values[1], elf_message(st));
+    else kprintf("Executed %s as task %d\n", args.values[1], id);
+}
+
 const Command commands[] = {
     {"ps", "ps", "List tasks and the timer ticks each has used", 0, cmd_ps},
-    {"start", "start <clock|counter|countdown>", "Run a demo program in the background", 1, cmd_start},
+    {"start", "start <clock|counter|countdown|userdemo|userfault>", "Run a demo program in the background", 1, cmd_start},
+    {"exec", "exec <file>", "Load and run an i386 ELF32 executable in Ring 3", 1, cmd_exec},
+    {"mkelf", "mkelf <file>", "Create a sample Ring-3 ELF32 executable file", 1, cmd_mkelf},
     {"kill", "kill <id>", "Stop a background task", 1, cmd_kill},
 };
 }  // namespace

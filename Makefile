@@ -59,7 +59,7 @@ $(IMAGE): $(BUILD)/stage1.bin $(BUILD)/stage2.bin $(BUILD)/kernel.bin
 	@echo "built $@"
 
 run: $(IMAGE)
-	$(QEMU) -drive format=raw,file=$(IMAGE) -serial stdio
+	$(QEMU) -drive format=raw,file=$(IMAGE) -serial stdio -netdev user,id=n0 -device e1000,netdev=n0
 
 test: $(IMAGE)
 	$(PYTHON) tests/run_tests.py --qemu $(QEMU) --image $(IMAGE)

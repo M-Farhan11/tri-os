@@ -1,6 +1,8 @@
 // File commands.
+#include "ata.h"
 #include "asmlib.h"
 #include "console.h"
+#include "parse.h"
 #include "ramfs.h"
 #include "shell.h"
 
@@ -10,11 +12,30 @@ void report_error(const char* name, FsStatus status) {
 }
 
 void cmd_ls(const Args&) {
+    const char* cwd = fs_cwd();
+    uint32_t cwd_len = strlen(cwd);
     uint32_t count = 0, bytes = 0;
     for (int i = 0; i < FS_MAX_FILES; i++) {
         const File* file = fs_slot(i);
         if (!file) continue;
-        kprintf("%6u  %s\n", file->size, file->name);
+        const char* display = nullptr;
+        if (cwd_len == 0) {
+            bool has_slash = false;
+            for (const char* p = file->name; *p; p++) {
+                if (*p == '/') { has_slash = true; break; }
+            }
+            if (!has_slash) display = file->name;
+        } else if (memcmp(file->name, cwd, cwd_len) == 0 && file->name[cwd_len] == '/') {
+            const char* rest = file->name + cwd_len + 1;
+            bool nested = false;
+            for (const char* p = rest; *p; p++) {
+                if (*p == '/') { nested = true; break; }
+            }
+            if (!nested) display = rest;
+        }
+        if (!display) continue;
+        if (file->is_dir) kprintf(" <DIR>  %s/\n", display);
+        else kprintf("%6u  %s\n", file->size, display);
         count++;
         bytes += file->size;
     }
@@ -27,13 +48,21 @@ void cmd_cat(const Args& args) {
         report_error(args.values[1], FsStatus::NotFound);
         return;
     }
+    if (file->is_dir) {
+        report_error(args.values[1], FsStatus::IsDirectory);
+        return;
+    }
+    if (!fs_can_read(file)) {
+        report_error(args.values[1], FsStatus::PermissionDenied);
+        return;
+    }
     for (uint32_t i = 0; i < file->size; i++) console_putc(file->data[i]);
 }
 
 // Each write or append stores one line of text.
 void store_line(const Args& args, FsStatus (*store)(const char*, const char*, uint32_t)) {
     char text[SHELL_LINE_SIZE + 1];
-    strcpy(text, args.rest(2));
+    shell_copy(text, SHELL_LINE_SIZE, args.rest(2));
     uint32_t length = strlen(text);
     text[length++] = '\n';
     report_error(args.values[1], store(args.values[1], text, length));
@@ -42,13 +71,103 @@ void store_line(const Args& args, FsStatus (*store)(const char*, const char*, ui
 void cmd_write(const Args& args) { store_line(args, fs_write); }
 void cmd_append(const Args& args) { store_line(args, fs_append); }
 void cmd_rm(const Args& args) { report_error(args.values[1], fs_remove(args.values[1])); }
+void cmd_cp(const Args& args) {
+    FsStatus st = fs_copy(args.values[1], args.values[2]);
+    report_error(st == FsStatus::NotFound ? args.values[1] : args.values[2], st);
+}
+void cmd_mv(const Args& args) {
+    FsStatus st = fs_rename(args.values[1], args.values[2]);
+    report_error(st == FsStatus::NotFound ? args.values[1] : args.values[2], st);
+}
+
+void cmd_touch(const Args& args) {
+    if (fs_find(args.values[1])) return;
+    report_error(args.values[1], fs_write(args.values[1], "", 0));
+}
+
+bool contains_substr(const char* line, uint32_t len, const char* needle, uint32_t nlen) {
+    if (nlen == 0) return true;
+    if (len < nlen) return false;
+    for (uint32_t i = 0; i <= len - nlen; i++) {
+        uint32_t j = 0;
+        while (j < nlen && line[i + j] == needle[j]) j++;
+        if (j == nlen) return true;
+    }
+    return false;
+}
+
+void cmd_grep(const Args& args) {
+    const File* file = fs_find(args.values[2]);
+    if (!file) {
+        report_error(args.values[2], FsStatus::NotFound);
+        return;
+    }
+    const char* needle = args.values[1];
+    uint32_t nlen = strlen(needle);
+    uint32_t start = 0;
+    for (uint32_t i = 0; i <= file->size; i++) {
+        if (i == file->size || file->data[i] == '\n') {
+            uint32_t len = i - start;
+            if (len > 0 && contains_substr(file->data + start, len, needle, nlen)) {
+                for (uint32_t k = 0; k < len; k++) console_putc(file->data[start + k]);
+                console_putc('\n');
+            }
+            start = i + 1;
+        }
+    }
+}
+
+void cmd_df(const Args&) {
+    uint32_t count = 0, bytes = 0;
+    for (int i = 0; i < FS_MAX_FILES; i++) {
+        const File* file = fs_slot(i);
+        if (!file) continue;
+        count++;
+        bytes += file->size;
+    }
+    kprintf("Files: %u / %d slots (%u bytes)\n", count, FS_MAX_FILES, bytes);
+    if (ata_ready()) {
+        kprintf("ATA disk: %u sectors (%u KB), FS persistent=%s (%u / %u sectors)\n",
+                ata_sector_count(), ata_sector_count() / 2,
+                fs_persistent() ? "yes" : "no",
+                fs_disk_used_sectors(), fs_disk_total_sectors());
+    } else {
+        kprintf("ATA disk: not detected (RAM-only mode)\n");
+    }
+}
+
+void cmd_mkdir(const Args& args) { report_error(args.values[1], fs_mkdir(args.values[1])); }
+void cmd_rmdir(const Args& args) { report_error(args.values[1], fs_rmdir(args.values[1])); }
+void cmd_cd(const Args& args) {
+    const char* target = args.count > 1 ? args.values[1] : "/";
+    report_error(target, fs_set_cwd(target));
+}
+void cmd_pwd(const Args&) { kprintf("/%s\n", fs_cwd()); }
+void cmd_chmod(const Args& args) {
+    uint32_t m = 0;
+    if (!parse_u32(args.values[1], m) || m > 0xFF) {
+        kprintf("Usage: chmod <hex_mode> <file>\n");
+        return;
+    }
+    report_error(args.values[2], fs_chmod(args.values[2], static_cast<uint8_t>(m)));
+}
 
 const Command commands[] = {
-    {"ls", "ls", "List files and their sizes", 0, cmd_ls},
+    {"ls", "ls", "List files and folders in current directory", 0, cmd_ls},
     {"cat", "cat <file>", "Print a file", 1, cmd_cat},
     {"write", "write <file> <text>", "Create or replace a file with one line", 2, cmd_write},
     {"append", "append <file> <text>", "Add a line to a file", 2, cmd_append},
     {"rm", "rm <file>", "Delete a file", 1, cmd_rm},
+    {"cp", "cp <src> <dst>", "Copy a file", 2, cmd_cp},
+    {"mv", "mv <src> <dst>", "Rename a file", 2, cmd_mv},
+    {"touch", "touch <file>", "Create an empty file if missing", 1, cmd_touch},
+    {"grep", "grep <text> <file>", "Print matching lines from a file", 2, cmd_grep},
+    {"mkdir", "mkdir <dir>", "Create a directory", 1, cmd_mkdir},
+    {"rmdir", "rmdir <dir>", "Remove an empty directory", 1, cmd_rmdir},
+    {"cd", "cd [dir]", "Change current directory", 0, cmd_cd},
+    {"pwd", "pwd", "Print current directory", 0, cmd_pwd},
+    {"chmod", "chmod <mode_hex> <path>", "Change file permissions", 2, cmd_chmod},
+    {"df", "df", "Show file system and ATA disk usage", 0, cmd_df},
 };
 }  // namespace
 

@@ -47,6 +47,10 @@ stage2:
     mov al, BAR_CELLS
     call show_progress
 
+    mov ah, 0x01                    ; restore standard underline cursor before kernel
+    mov cx, 0x0607
+    int 0x10
+
     ; --- Switch to protected mode -------------------------------------------
     cli                             ; BIOS interrupt handlers are 16-bit code
     lgdt [gdt_descriptor]
@@ -59,6 +63,9 @@ stage2:
 show_logo:
     mov ax, 0x0003                  ; set 80x25 text mode, which clears the screen
     int 0x10
+    mov ah, 0x01                    ; hide blinking cursor while drawing splash
+    mov cx, 0x2607
+    int 0x10
     ; Teletype output keeps the color already in a cell, so color the logo's
     ; rows first by writing spaces with the wanted attribute.
     mov ax, 0x0920                  ; AH = 09h write character + color, AL = space
@@ -70,6 +77,10 @@ show_logo:
 
 ; Fills the bar one cell at a time up to AL cells, with the text at SI after it.
 show_progress:
+    cmp al, BAR_CELLS               ; guard against out-of-range cell targets
+    jbe .target_ok
+    mov al, BAR_CELLS
+.target_ok:
     mov [bar_target], al
     mov [bar_message], si
 .next:
@@ -160,15 +171,20 @@ enable_a20:
     ret
 
 ; Returns ZF = 0 if A20 is on. FFFF:0510 is physical 0x100500, which aliases
-; 0x000500 when A20 is off.
+; 0x000500 when A20 is off. Original bytes at both addresses are preserved.
 a20_is_on:
     push es
+    push bx
     mov ax, 0xFFFF
     mov es, ax
+    mov bl, [0x0500]
+    mov bh, [es:0x0510]
     mov byte [0x0500], 0x00
     mov byte [es:0x0510], 0xFF
     cmp byte [0x0500], 0xFF         ; equal means the write wrapped around
-    mov byte [0x0500], 0x54         ; restore the first magic byte (MOV keeps flags)
+    mov [es:0x0510], bh             ; MOV preserves flags so ZF stays intact
+    mov [0x0500], bl
+    pop bx
     pop es
     ret
 
@@ -209,6 +225,16 @@ print16:
     lodsb
     test al, al
     jz .done
+    push ax
+    mov cx, 4096                    ; bounded wait for UART transmitter ready
+    mov dx, COM1 + 5
+.wait_serial:
+    in al, dx
+    test al, 0x20
+    jnz .serial_ready
+    loop .wait_serial
+.serial_ready:
+    pop ax
     mov dx, COM1
     out dx, al
     mov ah, 0x0E
@@ -219,6 +245,13 @@ print16:
     ret
 
 fatal16:
+    mov ah, 0x01                    ; restore visible cursor on fatal halt
+    mov cx, 0x0607
+    int 0x10
+    mov ax, 0x0920                  ; tint error lines bright red on VGA
+    mov bx, 0x000C
+    mov cx, 80 * 3
+    int 0x10
     call print16
 .halt:
     cli
@@ -278,7 +311,7 @@ msg_logo:
     db "    | || |  | | |_| |___) |", 13, 10
     db "    |_||_|  |_|\___/|____/", 13, 10
     db 13, 10
-    db "  TriOS stage 2", 13, 10
+    db "  TriOS stage 2  |  x86 Protected-Mode Bootloader", 13, 10
     db 13, 10, 0
 
 bar_text:      db 13, "  ["

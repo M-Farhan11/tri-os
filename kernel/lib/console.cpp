@@ -5,8 +5,18 @@
 #include "serial.h"
 #include "vga.h"
 
+namespace {
+void (*putc_sink)(char) = nullptr;
+}
+
+void console_set_sink(void (*sink)(char)) { putc_sink = sink; }
+
 void console_putc(char c) {
     InterruptLock lock;
+    if (putc_sink) {
+        putc_sink(c);
+        return;
+    }
     vga_putc(c);
     if (c == '\n') serial_putc('\r');
     serial_putc(c);

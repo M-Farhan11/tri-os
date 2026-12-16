@@ -7,6 +7,12 @@ SECTIONS
     . = 0x100000;
 
     .text   : { *(.text.entry) *(.text .text.*) }
+    .user_text : ALIGN(4096) {
+        __user_start = .;
+        *(.user_text .user_text.*)
+        . = ALIGN(4096);
+        __user_end = .;
+    }
     .rodata : ALIGN(16) { *(.rodata .rodata.*) }
     .data   : ALIGN(16) { *(.data .data.*) }
 

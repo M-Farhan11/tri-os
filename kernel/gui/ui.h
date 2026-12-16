@@ -1,0 +1,94 @@
+// Shared lightweight immediate-mode UI helpers for native TriOS apps.
+#pragma once
+#include <stdint.h>
+#include "asmlib.h"
+#include "gfx.h"
+
+inline bool ui_in(int px, int py, int x, int y, int w, int h) {
+    return px >= x && px < x + w && py >= y && py < y + h;
+}
+
+inline void ui_btn(int x, int y, int w, int h, const char* label,
+                   bool primary = false, bool danger = false, bool active = false) {
+    const Theme& t = gfx_theme();
+    uint32_t bg = primary ? t.accent : (danger ? t.danger : (active ? t.surface_hover : t.surface_alt));
+    uint32_t fg = (primary || danger) ? 0xFFFFFFFF : t.text;
+    uint32_t bd = (primary || danger) ? bg : (active ? t.border_focus : t.border);
+    gfx_round_rect(x, y, w, h, 3, bg, bd);
+    int tw = gfx_text_width(label);
+    int tx = x + (w - tw) / 2;
+    if (tx < x + 4) tx = x + 4;
+    gfx_draw_text(tx, y + (h - FONT_H) / 2, label, fg, (w - 8) / FONT_W);
+}
+
+inline void ui_box(int x, int y, int w, int h, const char* text, bool focused, bool masked = false) {
+    const Theme& t = gfx_theme();
+    gfx_round_rect(x, y, w, h, 3, t.surface_alt, focused ? t.border_focus : t.border);
+    char disp[64];
+    int n = 0;
+    int max_c = (w - 14) / FONT_W;
+    if (max_c > 63) max_c = 63;
+    if (text) {
+        int len = static_cast<int>(strlen(text));
+        int start = len > max_c ? len - max_c : 0;
+        for (int i = start; text[i] && n < 63; i++) disp[n++] = masked ? '*' : text[i];
+    }
+    disp[n] = '\0';
+    gfx_draw_text(x + 6, y + (h - FONT_H) / 2, disp, t.text);
+    if (focused) {
+        gfx_fill_rect(x + 6 + n * FONT_W, y + 5, 2, h - 10, t.accent);
+    }
+}
+
+inline void ui_bar(int x, int y, int w, int h, int pct, uint32_t fill) {
+    const Theme& t = gfx_theme();
+    if (pct < 0) pct = 0;
+    if (pct > 100) pct = 100;
+    gfx_round_rect(x, y, w, h, 2, t.surface_alt, t.border);
+    int fw = ((w - 2) * pct) / 100;
+    if (fw > 0) gfx_fill_rect(x + 1, y + 1, fw, h - 2, fill);
+}
+
+inline void ui_fmt_u(char* buf, int& pos, int cap, uint32_t val) {
+    char tmp[12];
+    int n = 0;
+    do { tmp[n++] = static_cast<char>('0' + val % 10); val /= 10; } while (val && n < 12);
+    while (n > 0 && pos < cap - 1) buf[pos++] = tmp[--n];
+    buf[pos] = '\0';
+}
+
+inline void ui_fmt_s(char* buf, int& pos, int cap, const char* s) {
+    while (s && *s && pos < cap - 1) buf[pos++] = *s++;
+    buf[pos] = '\0';
+}
+
+inline bool ui_contains_ci(const char* hay, const char* needle) {
+    if (!needle || !*needle) return true;
+    if (!hay) return false;
+    for (int i = 0; hay[i]; i++) {
+        int j = 0;
+        while (needle[j] && hay[i + j]) {
+            char a = hay[i + j], b = needle[j];
+            if (a >= 'A' && a <= 'Z') a += 32;
+            if (b >= 'A' && b <= 'Z') b += 32;
+            if (a != b) break;
+            j++;
+        }
+        if (!needle[j]) return true;
+    }
+    return false;
+}
+
+inline bool ui_type_char(char* buf, int cap, int key) {
+    int len = static_cast<int>(strlen(buf));
+    if (key == '\b') {
+        if (len > 0) { buf[len - 1] = '\0'; return true; }
+        return false;
+    }
+    if (key >= ' ' && key < 0x7F && len < cap - 1) {
+        buf[len] = static_cast<char>(key);
+        buf[len + 1] = '\0';
+        return true;
+    }
+    return false;
+}

@@ -1,14 +1,19 @@
 #include "interrupts.h"
+#include "console.h"
 #include "cpu.h"
 #include "panic.h"
 #include "ports.h"
+#include "syscall.h"
+#include "task.h"
 
 extern "C" const uint32_t interrupt_stubs[48];
+extern "C" void interrupt_stub_128();
 extern "C" void idt_load(const void* descriptor);
 
 namespace {
-constexpr int VECTORS = 48;
+constexpr int VECTORS = 256;
 constexpr int IRQ_BASE = 32;
+constexpr int SYSCALL_VECTOR = 0x80;
 
 constexpr uint16_t PIC1 = 0x20, PIC2 = 0xA0;  // command ports; data is +1
 constexpr uint8_t PIC_EOI = 0x20, PIC_READ_ISR = 0x0B;
@@ -67,7 +72,7 @@ bool is_spurious(int irq) {
 }  // namespace
 
 void interrupts_init() {
-    for (int i = 0; i < VECTORS; i++) {
+    for (int i = 0; i < 48; i++) {
         uint32_t address = interrupt_stubs[i];
         idt[i].offset_low = static_cast<uint16_t>(address & 0xFFFF);
         idt[i].offset_high = static_cast<uint16_t>(address >> 16);
@@ -75,6 +80,13 @@ void interrupts_init() {
         idt[i].zero = 0;
         idt[i].flags = 0x8E;  // present, ring 0, 32-bit interrupt gate
     }
+    uint32_t sys_addr = reinterpret_cast<uint32_t>(interrupt_stub_128);
+    idt[SYSCALL_VECTOR].offset_low = static_cast<uint16_t>(sys_addr & 0xFFFF);
+    idt[SYSCALL_VECTOR].offset_high = static_cast<uint16_t>(sys_addr >> 16);
+    idt[SYSCALL_VECTOR].selector = 0x08;
+    idt[SYSCALL_VECTOR].zero = 0;
+    idt[SYSCALL_VECTOR].flags = 0xEE;  // present, ring 3 callable (DPL=3)
+
     IdtDescriptor descriptor = {sizeof(idt) - 1, reinterpret_cast<uint32_t>(idt)};
     idt_load(&descriptor);
     pic_remap();
@@ -87,8 +99,20 @@ void irq_install(int irq, IrqHandler handler) {
 }
 
 // Called by common_stub for every interrupt.
-extern "C" void interrupt_dispatch(const InterruptFrame* frame) {
-    if (frame->vector < IRQ_BASE) panic(exception_names[frame->vector], frame);
+extern "C" void interrupt_dispatch(InterruptFrame* frame) {
+    if (frame->vector == SYSCALL_VECTOR) {
+        syscall_dispatch(frame);
+        return;
+    }
+    if (frame->vector < IRQ_BASE) {
+        if ((frame->cs & 3) == 3) {
+            kprintf("\n[user task %d] %s at eip=%08x cr2=%08x (terminated)\n",
+                    task_current(), exception_names[frame->vector], frame->eip,
+                    frame->vector == 14 ? cpu_read_cr2() : 0u);
+            task_exit_current();
+        }
+        panic(exception_names[frame->vector], frame);
+    }
 
     int irq = static_cast<int>(frame->vector) - IRQ_BASE;
     if (is_spurious(irq)) return;

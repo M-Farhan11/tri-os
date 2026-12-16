@@ -2,9 +2,12 @@
 #include "asmlib.h"
 #include "bootinfo.h"
 #include "console.h"
+#include "cpu.h"
 #include "heap.h"
 #include "parse.h"
+#include "pmm.h"
 #include "shell.h"
+#include "vmm.h"
 
 namespace {
 void cmd_mem(const Args&) {
@@ -12,10 +15,14 @@ void cmd_mem(const Args&) {
     kprintf("Heap at 0x%08x, %u KB\n", s.start, s.total / 1024);
     kprintf("Used: %u bytes in %u blocks\n", s.used, s.used_blocks);
     kprintf("Free: %u bytes in %u blocks, largest %u\n", s.free, s.free_blocks, s.largest_free);
+    PmmStats p = pmm_stats();
+    kprintf("Physical: %u / %u pages free (%u KB), CR3=0x%08x\n",
+            p.free_frames, p.total_frames, p.free_frames * 4, cpu_read_cr3());
 
     const BootInfo* info = boot_info();
     kprintf("BIOS memory map:\n");
-    for (uint32_t i = 0; i < info->count; i++) {
+    uint32_t count = info->count > 32 ? 32 : info->count;
+    for (uint32_t i = 0; i < count; i++) {
         const E820Entry& entry = info->entries[i];
         kprintf("  base %08x%08x  length %08x%08x  %s\n",
                 static_cast<uint32_t>(entry.base >> 32), static_cast<uint32_t>(entry.base),
@@ -39,7 +46,10 @@ void cmd_hexdump(const Args& args) {
         kprintf("The range goes past the end of memory.\n");
         return;
     }
-    // Paging is off, so every address can be read without a fault.
+    if (!vmm_is_mapped(address) || !vmm_is_mapped(address + count - 1)) {
+        kprintf("Address 0x%08x is not mapped.\n", address);
+        return;
+    }
     const volatile uint8_t* memory = reinterpret_cast<const volatile uint8_t*>(address);
     for (uint32_t line = 0; line < count; line += 16) {
         uint8_t bytes[16];
@@ -105,8 +115,25 @@ void cmd_memtest(const Args&) {
     kprintf("%s\n", ok ? "Memory test passed" : "Memory test FAILED");
 }
 
+void cmd_pages(const Args& args) {
+    if (args.count == 1) {
+        PmmStats p = pmm_stats();
+        kprintf("Paging active: CR3=0x%08x, %u/%u frames free\n",
+                cpu_read_cr3(), p.free_frames, p.total_frames);
+        return;
+    }
+    uint32_t vaddr;
+    if (!parse_u32(args.values[1], vaddr)) {
+        kprintf("Not an address. Example: pages 0x100000\n");
+        return;
+    }
+    if (vmm_is_mapped(vaddr)) kprintf("0x%08x -> phys 0x%08x (mapped)\n", vaddr, vmm_resolve(vaddr));
+    else kprintf("0x%08x -> unmapped\n", vaddr);
+}
+
 const Command commands[] = {
-    {"mem", "mem", "Show heap usage and the BIOS memory map", 0, cmd_mem},
+    {"mem", "mem", "Show heap usage, physical pages and the BIOS memory map", 0, cmd_mem},
+    {"pages", "pages [vaddr]", "Inspect paging status or translate a virtual address", 0, cmd_pages},
     {"hexdump", "hexdump <address> [count]", "Show raw memory, up to 256 bytes", 1, cmd_hexdump},
     {"memtest", "memtest", "Test the heap allocator", 0, cmd_memtest},
 };

@@ -19,7 +19,7 @@ PROMPT = "trios> "
 
 # Characters whose QEMU key name differs from the character itself.
 KEYS = {
-    " ": "spc", "\n": "ret", "\b": "backspace", "-": "minus", "=": "equal",
+    " ": "spc", "\n": "ret", "\b": "backspace", "\t": "tab", "-": "minus", "=": "equal",
     ".": "dot", ",": "comma", "/": "slash", ";": "semicolon", "'": "apostrophe",
     "[": "bracket_left", "]": "bracket_right", "\\": "backslash",
 }
@@ -30,20 +30,28 @@ SHIFTED = {
 
 
 class VM:
-    def __init__(self, qemu, image):
+    def __init__(self, qemu, image, disk_path=None, extra_args=None, gui=False):
         self.dir = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.log = os.path.join(self.dir.name, "serial.log")
-        disk = os.path.join(self.dir.name, "disk.img")
-        shutil.copyfile(image, disk)  # tests never touch the built image
+        if disk_path is None:
+            disk = os.path.join(self.dir.name, "disk.img")
+            shutil.copyfile(image, disk)  # tests never touch the built image
+        else:
+            disk = disk_path
         with socket.socket() as probe:  # ask the OS for a free port
             probe.bind(("127.0.0.1", 0))
             port = probe.getsockname()[1]
-        self.process = subprocess.Popen([
+        cmd = [
             qemu, "-display", "none", "-no-reboot", "-m", "64",
             "-drive", f"format=raw,file={disk}",
             "-serial", f"file:{self.log}",
             "-qmp", f"tcp:127.0.0.1:{port},server=on,wait=off",
-        ])
+        ]
+        if not gui:
+            cmd.extend(["-fw_cfg", "name=opt/trios,string=cli"])
+        if extra_args:
+            cmd.extend(extra_args)
+        self.process = subprocess.Popen(cmd)
         deadline = time.time() + TIMEOUT
         while True:
             try:
@@ -141,7 +149,7 @@ def equal(actual, expected):
 # --- Tests: every function named test_* runs in its own fresh VM -------------
 
 def test_boot(vm):
-    check(vm.wait_for(PROMPT), "TriOS stage 2", "32-bit kernel", "Boot OK", "Type 'help'")
+    check(vm.wait_for(PROMPT), "TriOS stage 2", "32-bit kernel", "Boot OK", "MB usable", "Type 'help'")
 
 
 def test_boot_logo(vm):
@@ -156,6 +164,31 @@ def test_keyboard(vm):
     equal(vm.run("echo Hello, World! 1+2*(3-4)=x_"), "Hello, World! 1+2*(3-4)=x_\n")
     equal(vm.run("echo  two  spaces"), "two  spaces\n")
     equal(vm.run("echo abX\bc"), "abc\n")
+
+
+def test_line_editing(vm):
+    vm.ready()
+    start = len(vm.output())
+    vm.type("echo ac")
+    vm.key("left")
+    vm.type("b\n")
+    check(vm.wait_for("\n" + PROMPT, start), "\nabc\n")
+
+    start = len(vm.output())
+    vm.type("echo abXc")
+    vm.key("left")
+    vm.key("backspace")
+    vm.key("end")
+    vm.type("\n")
+    check(vm.wait_for("\n" + PROMPT, start), "\nabc\n")
+
+    start = len(vm.output())
+    vm.type("Xecho hi")
+    vm.key("home")
+    vm.key("delete")
+    vm.key("end")
+    vm.type("\n")
+    check(vm.wait_for("\n" + PROMPT, start), "\nhi\n")
 
 
 def test_exception_shows_panic(vm):
@@ -232,7 +265,7 @@ def test_calc(vm):
 def test_asm_commands(vm):
     vm.ready()
     check(vm.run("cpuid"), "Vendor:", "Features: fpu")
-    check(vm.run("regs"), "cs=0008 ds=0010 ss=0010", "eip=0010", "IF=1 DF=0")
+    check(vm.run("regs"), "cs=0008 ds=0010 ss=0010", "eip=001", "IF=1 DF=0")
     equal(vm.run("strlen hello world"), "11\n")
     check(vm.run("strlen"), "Usage: strlen <text>")
 
@@ -240,11 +273,23 @@ def test_asm_commands(vm):
 def test_memory_commands(vm):
     vm.ready()
     before = vm.run("mem")
-    check(before, "Heap at 0x001", "usable", "reserved")
+    check(before, "Heap at 0x001", "Physical:", "CR3=", "usable", "reserved")
+    check(vm.run("pages"), "Paging active: CR3=0x")
+    check(vm.run("pages 0x100000"), "0x00100000 -> phys 0x00100000 (mapped)")
     output = vm.run("memtest")
     check(output, "Memory test passed")
     assert "FAILED" not in output, output
     equal(vm.run("mem"), before)  # no leak
+
+
+def test_paging_guard_page(vm):
+    vm.ready()
+    equal(vm.run("start counter"), "Started counter as task 1\n")
+    check(vm.run("pages 0xe0003000"), "(mapped)")    # task 1 stack page
+    check(vm.run("pages 0xe0002000"), "unmapped")    # task 1 guard page
+    check(vm.run("hexdump 0xe0002000 4"), "not mapped")
+    equal(vm.run("kill 1"), "Task 1 stopped\n")
+    check(vm.run("pages 0xe0003000"), "unmapped")    # freed and unmapped on kill
 
 
 def test_hexdump(vm):
@@ -274,17 +319,63 @@ def test_files(vm):
     equal(vm.run("cat notes"), "notes: file not found\n")
     equal(vm.run("rm notes"), "notes: file not found\n")
     check(vm.run("write onlyname"), "Usage: write <file> <text>")
-    check(vm.run("write " + "n" * 24 + " x"), "1 to 23 characters")
+    check(vm.run("write " + "n" * 48 + " x"), "1 to 47 characters")
 
 
 def test_file_limit(vm):
     vm.ready()
-    for i in range(31):  # welcome.txt already uses one of the 32 slots
+    for i in range(63):  # welcome.txt already uses one of the 64 slots
         equal(vm.run(f"write f{i} x"), "")
-    equal(vm.run("write extra x"), "extra: too many files (limit 32)\n")
+    equal(vm.run("write extra x"), "extra: too many files (limit 64)\n")
     equal(vm.run("append f0 y"), "")  # existing files still work
     vm.run("rm f5")
     equal(vm.run("write extra x"), "")
+
+
+def test_fs_v2_folders(vm):
+    vm.ready()
+    equal(vm.run("mkdir docs"), "")
+    equal(vm.run("cd docs"), "")
+    equal(vm.run("pwd"), "/docs\n")
+    equal(vm.run("write guide.txt hello dirs"), "")
+    check(vm.run("ls"), "guide.txt", "1 files")
+    equal(vm.run("cd .."), "")
+    equal(vm.run("pwd"), "/\n")
+    equal(vm.run("rmdir docs"), "docs: directory not empty\n")
+    equal(vm.run("rm docs/guide.txt"), "")
+    equal(vm.run("rmdir docs"), "")
+
+
+def test_file_utilities_and_disk(vm):
+    vm.ready()
+    check(vm.run("df"), "ATA disk:", "FS persistent=yes")
+    equal(vm.run("touch empty.txt"), "")
+    equal(vm.run("cat empty.txt"), "")
+    equal(vm.run("write log.txt alpha line"), "")
+    equal(vm.run("append log.txt beta match"), "")
+    equal(vm.run("grep beta log.txt"), "beta match\n")
+    equal(vm.run("cp log.txt copy.txt"), "")
+    equal(vm.run("cat copy.txt"), "alpha line\nbeta match\n")
+    equal(vm.run("mv copy.txt moved.txt"), "")
+    equal(vm.run("cat copy.txt"), "copy.txt: file not found\n")
+    equal(vm.run("cat moved.txt"), "alpha line\nbeta match\n")
+    equal(vm.run("mv moved.txt log.txt"), "log.txt: destination file already exists\n")
+    equal(vm.run("cp missing.txt out.txt"), "missing.txt: file not found\n")
+    equal(vm.run("mv missing.txt out.txt"), "missing.txt: file not found\n")
+
+
+def test_disk_persistence(qemu, image):
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
+        disk = os.path.join(d, "persist.img")
+        shutil.copyfile(image, disk)
+        with VM(qemu, image, disk_path=disk) as vm1:
+            vm1.ready()
+            equal(vm1.run("write persist.txt survived reboot"), "")
+            vm1.type("halt\n")
+            vm1.wait_for_exit()
+        with VM(qemu, image, disk_path=disk) as vm2:
+            vm2.ready()
+            equal(vm2.run("cat persist.txt"), "survived reboot\n")
 
 
 def ticks_used(vm, name):
@@ -357,6 +448,77 @@ def test_many_tasks(vm):
     check(vm.wait_for("System halted."), "Divide error")
 
 
+def test_ring3_syscalls(vm):
+    vm.ready()
+    before = vm.run("mem")
+    start = len(vm.output())
+    vm.run("start userdemo")
+    check(vm.wait_for("user ring3 pid=1", start), "user ring3 pid=1")
+    check(vm.run("ps"), "1  userdemo   finished")
+    equal(vm.run("kill 1"), "Task 1 stopped\n")
+    equal(vm.run("mem"), before)
+
+
+def test_ring3_fault_isolation(vm):
+    vm.ready()
+    before = vm.run("mem")
+    start = len(vm.output())
+    vm.run("start userfault")
+    check(vm.wait_for("(terminated)", start), "[user task 1] Page fault", "cr2=00100000")
+    equal(vm.run("echo kernel survived"), "kernel survived\n")
+    check(vm.run("ps"), "1  userfault  finished")
+    equal(vm.run("kill 1"), "Task 1 stopped\n")
+    equal(vm.run("mem"), before)
+
+
+def test_dmesg_and_tab_completion(vm):
+    vm.ready()
+    check(vm.run("dmesg"), "arch:", "mm:", "fs:", "task:")
+    start = len(vm.output())
+    vm.type("upt\t\n")  # completes to "uptime "
+    check(vm.wait_for("\n" + PROMPT, start), "Up 00:00:")
+
+
+def test_elf32_exec(vm):
+    vm.ready()
+    check(vm.run("exec welcome.txt"), "not a valid i386 ELF32 executable")
+    equal(vm.run("mkelf hello.elf"), "")
+    before = vm.run("mem")
+    start = len(vm.output())
+    vm.run("exec hello.elf")
+    check(vm.wait_for("ELF32 OK", start), "ELF32 OK")
+    check(vm.run("ps"), "1  hello.elf  finished")
+    equal(vm.run("kill 1"), "Task 1 stopped\n")
+    equal(vm.run("mem"), before)
+
+
+def test_network_stack(qemu, image):
+    with VM(qemu, image, extra_args=["-netdev", "user,id=n0", "-device", "e1000,netdev=n0"]) as vm:
+        vm.ready()
+        check(vm.run("net"), "NIC e1000", "link=up", "dhcp=ok", "IP=10.0.2.15", "GW=10.0.2.2")
+        check(vm.run("ping 10.0.2.2"), "Reply from 10.0.2.2:")
+
+
+def test_security_primitives(vm):
+    vm.ready()
+    check(vm.run("sectest"), "sectest PASS: sha256 auth lock acl")
+
+
+def test_desktop_gui_boot_and_login(qemu, image):
+    with VM(qemu, image, gui=True, extra_args=["-netdev", "user,id=n0", "-device", "e1000,netdev=n0"]) as vm:
+        vm.wait_for("desktop: fb ready")
+        ppm_path = os.path.join(vm.dir.name, "desktop.ppm")
+        vm.qmp("screendump", filename=ppm_path)
+        with open(ppm_path, "rb") as f:
+            hdr = f.read(64)
+        assert b"1024 768" in hdr, f"Expected 1024x768 framebuffer, got {hdr!r}"
+        # Sign in as default admin (user already preselected on login card)
+        vm.type("trios\n")
+        vm.wait_for("desktop: login ok")
+        vm.qmp("screendump", filename=ppm_path)
+        assert os.path.getsize(ppm_path) > 1024 * 768 * 3, "Desktop framebuffer dump too small"
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--qemu", default="qemu-system-i386")
@@ -368,8 +530,11 @@ def main():
     failed = 0
     for name, function in tests:
         try:
-            with VM(args.qemu, args.image) as vm:
-                function(vm)
+            if name in ("test_disk_persistence", "test_network_stack", "test_desktop_gui_boot_and_login"):
+                function(args.qemu, args.image)
+            else:
+                with VM(args.qemu, args.image) as vm:
+                    function(vm)
             print(f"PASS {name}", flush=True)
         except Exception as error:
             failed += 1

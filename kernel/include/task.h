@@ -11,10 +11,16 @@ constexpr int MAX_TASKS = 8;  // the shell included
 enum class TaskState { Free, Ready, Sleeping, Finished };
 
 struct Task {
-    const char* name;
+    char name[24];
     TaskState state;
     uint32_t esp;         // saved stack pointer while the task is not running
-    uint32_t* stack;      // lowest address, from kmalloc; nullptr for the shell
+    uint32_t* stack;      // kernel stack virtual base (guarded); nullptr for shell
+    uint32_t stack_phys;  // backing physical 4 KB frame from PMM
+    uint32_t kstack_top;  // top of kernel stack for TSS.esp0
+    uint32_t* ustack;     // user stack virtual base (guarded), nullptr for kernel tasks
+    uint32_t ustack_phys; // backing physical 4 KB frame for user stack
+    uint32_t pd_phys;     // isolated page directory for ELF32 tasks (0 = kernel_directory)
+    bool user_mode;
     void (*entry)();
     uint32_t wake_tick;   // when a sleeping task may continue
     uint32_t ticks_used;  // timer ticks that arrived while it was running
@@ -22,10 +28,13 @@ struct Task {
 
 enum class KillStatus { Ok, NotFound, IsShell };
 
-void task_init();                                   // turns the running code into task 0
-int task_start(const char* name, void (*entry)());  // returns the id, or -1 if it fails
-KillStatus task_kill(int id);                       // call from the shell only
-void task_sleep(uint32_t ticks);                    // not for the shell
+void task_init();                                        // turns the running code into task 0
+int task_start(const char* name, void (*entry)());       // kernel task (ring 0)
+int task_start_user(const char* name, void (*entry)());  // user task (ring 3)
+int task_start_user_elf(const char* name, void (*entry)(), uint32_t pd_phys);
+KillStatus task_kill(int id);                            // call from the shell only
+void task_sleep(uint32_t ticks);                         // not for the shell
+[[noreturn]] void task_exit_current();                   // terminate the running task
 int task_current();
 const Task* task_slot(int id);  // nullptr if there is no such task
 void task_on_tick();            // called by the timer interrupt

@@ -1,17 +1,65 @@
 // C++ entry point, called by kernel/arch/entry.asm.
+#include "asmlib.h"
+#include "ata.h"
+#include "auth.h"
 #include "bootinfo.h"
 #include "console.h"
 #include "cpu.h"
+#include "desktop.h"
 #include "heap.h"
 #include "interrupts.h"
 #include "keyboard.h"
+#include "klog.h"
+#include "net.h"
+#include "pmm.h"
+#include "ports.h"
 #include "ramfs.h"
+#include "rtc.h"
 #include "serial.h"
 #include "shell.h"
 #include "task.h"
 #include "timer.h"
 #include "version.h"
 #include "vga.h"
+#include "vmm.h"
+
+namespace {
+uint32_t fw_read_be32() {
+    uint32_t v = 0;
+    for (int i = 0; i < 4; i++) v = (v << 8) | inb(0x511);
+    return v;
+}
+
+uint16_t fw_read_be16() {
+    uint16_t hi = inb(0x511);
+    return static_cast<uint16_t>((hi << 8) | inb(0x511));
+}
+
+bool fw_cfg_is_cli() {
+    outw(0x510, 0x0000);
+    if (inb(0x511) != 'Q' || inb(0x511) != 'E' || inb(0x511) != 'M' || inb(0x511) != 'U') return false;
+    outw(0x510, 0x0019);
+    uint32_t count = fw_read_be32();
+    if (count > 64) count = 64;
+    for (uint32_t i = 0; i < count; i++) {
+        uint32_t sz = fw_read_be32();
+        uint16_t sel = fw_read_be16();
+        (void)fw_read_be16();
+        char name[56];
+        for (int j = 0; j < 56; j++) name[j] = static_cast<char>(inb(0x511));
+        name[55] = '\0';
+        if (strcmp(name, "opt/trios") == 0) {
+            outw(0x510, sel);
+            char val[16];
+            uint32_t n = sz < 15 ? sz : 15;
+            for (uint32_t j = 0; j < n; j++) val[j] = static_cast<char>(inb(0x511));
+            val[n] = '\0';
+            return strcmp(val, "cli") == 0;
+        }
+    }
+    return false;
+}
+}  // namespace
 
 extern "C" void kernel_main() {
     gdt_init();
@@ -20,6 +68,7 @@ extern "C" void kernel_main() {
     interrupts_init();
     timer_init();
     keyboard_init();
+    klog("arch", "GDT, TSS, IDT, PIC, PIT 100Hz and PS/2 keyboard ready");
 
     vga_set_color(Color::LightCyan, Color::Black);
     kprintf("TriOS " TRIOS_VERSION " - 32-bit kernel in Assembly and C++\n");
@@ -30,12 +79,33 @@ extern "C" void kernel_main() {
         kprintf("Error: boot information is missing\n");
         return;
     }
-    kprintf("Boot OK: %u memory regions reported by the BIOS\n", info->count);
+    uint64_t usable_bytes = 0;
+    uint32_t count = info->count > 32 ? 32 : info->count;
+    for (uint32_t i = 0; i < count; i++) {
+        if (info->entries[i].type == E820_USABLE) usable_bytes += info->entries[i].length;
+    }
+    uint32_t usable_mb = static_cast<uint32_t>(usable_bytes >> 20);
+    kprintf("Boot OK: %u memory regions reported by the BIOS (%u MB usable)\n", info->count, usable_mb);
     kprintf("Type 'help' to list the commands.\n");
 
     heap_init();
+    pmm_init(heap_end());
+    vmm_init(pmm_stats().total_frames * PAGE_SIZE);
+    klog("mm", "Heap, PMM bitmap and 32-bit paging (CR0.PG) enabled");
+    ata_init();
+    klog("ata", ata_ready() ? "Primary IDE PIO ready" : "No ATA disk detected");
+    rtc_init();
     fs_init();
+    klog("fs", fs_persistent() ? "TRFS mounted from disk" : "RAMFS initialized");
+    auth_init();
+    net_init();
+    klog("net", net_stats().nic_ready ? "e1000 NIC initialized" : "No NIC attached");
     task_init();
+    klog("task", "Preemptive scheduler and Ring-3 syscalls ready");
     cpu_enable_interrupts();
+    if (!fw_cfg_is_cli()) {
+        klog("gui", "Launching graphical desktop environment");
+        desktop_run();
+    }
     shell_run();
 }

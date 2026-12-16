@@ -45,6 +45,7 @@ void vga_clear() {
 }
 
 void vga_putc(char c) {
+    InterruptLock lock;
     if (c == '\n') {
         column = 0;
         row++;
@@ -71,8 +72,23 @@ void vga_putc(char c) {
 }
 
 void vga_write_at(int at_row, int at_column, const char* text) {
+    if (!text || at_row < 0 || at_row >= HEIGHT || at_column < 0 || at_column >= WIDTH) return;
+    InterruptLock lock;
     volatile uint16_t* out = screen + at_row * WIDTH + at_column;
-    while (*text) *out++ = static_cast<uint16_t>(static_cast<uint8_t>(*text++) | 0x1F00);
+    while (*text && at_column < WIDTH) {
+        *out++ = static_cast<uint16_t>(static_cast<uint8_t>(*text++) | 0x1F00);
+        at_column++;
+    }
+}
+
+void vga_move_cursor(int delta) {
+    InterruptLock lock;
+    int pos = row * WIDTH + column + delta;
+    if (pos < 0) pos = 0;
+    if (pos >= WIDTH * HEIGHT) pos = WIDTH * HEIGHT - 1;
+    row = pos / WIDTH;
+    column = pos % WIDTH;
+    update_cursor();
 }
 
 void vga_set_color(Color foreground, Color background) {

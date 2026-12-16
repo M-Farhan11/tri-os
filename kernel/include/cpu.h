@@ -4,6 +4,7 @@
 
 extern "C" {
 void gdt_init();
+void tss_set_stack(uint32_t esp0);
 void cpu_enable_interrupts();
 void cpu_disable_interrupts();
 uint32_t cpu_lock();               // disable interrupts, return the old EFLAGS
@@ -11,6 +12,8 @@ void cpu_unlock(uint32_t eflags);  // restore them
 void cpu_wait();  // enable interrupts and sleep until one arrives
 [[noreturn]] void cpu_halt();
 void cpu_divide_by_zero();
+uint32_t cpu_read_cr2();
+uint32_t cpu_read_cr3();
 }
 
 // Keeps interrupts off until the end of the enclosing block. Without the timer

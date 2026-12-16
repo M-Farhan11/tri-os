@@ -38,5 +38,8 @@ extern const CommandGroup file_commands;
 extern const CommandGroup task_commands;
 
 void shell_run();  // never returns
+void shell_exec_line(const char* line);
+const CommandGroup* const* shell_groups(int* out_count);
 void shell_help(const Args& args);
 void shell_history();
+void shell_copy(char* dest, int dest_size, const char* src);

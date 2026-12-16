@@ -11,6 +11,7 @@ struct HeapStats {
 };
 
 void heap_init();
+uint32_t heap_end();         // first byte after the kernel heap
 void* kmalloc(size_t size);  // 16-byte aligned; nullptr if size is 0 or memory is full
 void kfree(void* pointer);   // nullptr is allowed; panics on an invalid pointer
 HeapStats heap_stats();

@@ -5,6 +5,7 @@ bits 32
 section .text
 
 global task_switch
+global user_trampoline
 
 ; void task_switch(uint32_t* old_esp, uint32_t new_esp)
 ; Call with interrupts disabled.
@@ -27,3 +28,13 @@ task_switch:
     pop esi
     pop ebx
     ret                             ; returns to wherever that task called from
+
+; Entered via RET on a brand-new user-mode task stack whose top already holds
+; the IRETD frame: EIP, CS (0x1B), EFLAGS (0x202), ESP, SS (0x23).
+user_trampoline:
+    mov ax, 0x23
+    mov ds, ax
+    mov es, ax
+    mov fs, ax
+    mov gs, ax
+    iretd

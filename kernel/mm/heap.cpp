@@ -13,6 +13,7 @@ extern "C" char __kernel_end[];  // from kernel/linker.ld
 
 namespace {
 constexpr uint32_t ALIGNMENT = 16;
+constexpr uint32_t MAX_HEAP_BYTES = 16 * 1024 * 1024;  // leave remaining RAM for PMM/VMM
 constexpr uint32_t USED = 0x44455355;  // the bytes "USED"
 constexpr uint32_t FREE = 0x45455246;  // the bytes "FREE"
 
@@ -44,8 +45,10 @@ void heap_init() {
 
     // Use the part of the usable RAM region holding the kernel that lies after it.
     const BootInfo* info = boot_info();
+    if (info->magic != BOOT_MAGIC) panic("Missing boot info");
     uint64_t end = 0;
-    for (uint32_t i = 0; i < info->count; i++) {
+    uint32_t count = info->count > 32 ? 32 : info->count;
+    for (uint32_t i = 0; i < count; i++) {
         const E820Entry& entry = info->entries[i];
         if (entry.type == E820_USABLE && entry.base <= start && entry.base + entry.length > start) {
             end = entry.base + entry.length;
@@ -54,11 +57,17 @@ void heap_init() {
     if (end > 0xFFFFF000) end = 0xFFFFF000;  // 32-bit pointers reach no further
     if (end < static_cast<uint64_t>(start) + 2 * sizeof(Block)) panic("No memory for the heap");
 
+    uint32_t available = (static_cast<uint32_t>(end) - start) & ~4095u;
+    uint32_t target = available / 2;
+    if (target > MAX_HEAP_BYTES) target = MAX_HEAP_BYTES;
+    if (target < 2 * 4096u) target = available;
     heap_start = start;
-    heap_size = (static_cast<uint32_t>(end) - start) & ~(ALIGNMENT - 1);
+    heap_size = target & ~4095u;
     first = reinterpret_cast<Block*>(start);
     *first = {FREE, heap_size - static_cast<uint32_t>(sizeof(Block)), nullptr, nullptr};
 }
+
+uint32_t heap_end() { return heap_start + heap_size; }
 
 void* kmalloc(size_t size) {
     InterruptLock lock;

@@ -9,6 +9,7 @@
 bits 32
 
 global interrupt_stubs
+global interrupt_stub_128
 global idt_load
 extern interrupt_dispatch
 
@@ -31,15 +32,28 @@ stub_%1:
     %assign i i + 1
 %endrep
 
+; Syscall vector 0x80 (128): CPU does not push an error code.
+STUB 128
+interrupt_stub_128 equ stub_128
+
 common_stub:
     pushad                          ; eax ecx edx ebx esp ebp esi edi
+    xor eax, eax
+    mov ax, ds
+    push eax                        ; save interrupted DS (0x10 kernel or 0x23 user)
+    mov ax, 0x10                    ; switch to kernel data segments
+    mov ds, ax
+    mov es, ax
     cld                             ; the interrupted code may have set DF
     push esp                        ; argument: pointer to the saved frame
     call interrupt_dispatch
     add esp, 4
+    pop eax
+    mov ds, ax
+    mov es, ax
     popad
     add esp, 8                      ; drop the vector and the error code
-    iretd                           ; restores EIP, CS and EFLAGS together
+    iretd                           ; restores EIP, CS, EFLAGS (and ESP/SS if ring 3)
 
 ; void idt_load(const void* descriptor)
 idt_load:

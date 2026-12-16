@@ -89,6 +89,14 @@ void keyboard_init() {
     irq_install(1, on_key);
 }
 
+int keyboard_poll() {
+    InterruptLock lock;
+    if (head == tail) return 0;
+    int key = buffer[tail];
+    tail = (tail + 1) % BUFFER_SIZE;
+    return key;
+}
+
 int keyboard_read() {
     for (;;) {
         cpu_disable_interrupts();  // no key may arrive between check and sleep
