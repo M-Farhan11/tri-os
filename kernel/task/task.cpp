@@ -233,8 +233,11 @@ const Task* task_slot(int id) {
 
 void task_on_tick() {
     kstats.ticks++;
-    if (kstats.idle) kstats.idle_ticks++;
-    tasks[current].ticks_used++;
+    // Only the shell (task 0) halts in cpu_wait(). Its idle flag stays set after the scheduler
+    // switches away, so a tick is idle only while the shell is still the current task; it then
+    // belongs to no task (charging it made the halted shell look 100% busy on an idle machine).
+    if (kstats.idle && current == 0) kstats.idle_ticks++;
+    else tasks[current].ticks_used++;
     // Priority = time slice: a priority-3 task keeps the CPU for 3 ticks before round robin moves on.
     if (tasks[current].slice_left > 1 && tasks[current].state == TaskState::Ready) {
         tasks[current].slice_left--;

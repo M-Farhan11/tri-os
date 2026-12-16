@@ -446,6 +446,9 @@ def test_preemption(vm):
     time.sleep(0.5)
     equal(vm.run("echo still here"), "still here\n")
     assert ticks_used(vm, "counter") > first, "the counter got no CPU time"
+    top = vm.run("top")  # a busy loop must show as CPU use, not idle time
+    m = re.search(r"CPU (\d+)% busy.*busiest: counter (\d+)%", top)
+    assert m and int(m.group(1)) >= 50 and int(m.group(2)) >= 50, top
     check(vm.run("memtest"), "Memory test passed")
     equal(vm.run("kill 1"), "Task 1 stopped\n")
     assert "counter" not in vm.run("ps")
