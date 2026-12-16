@@ -10,7 +10,10 @@
 | 5 | Assembly toolkit | `feat/asm-toolkit` | Yes |
 | 6 | Memory manager | `feat/memory-manager` | Yes |
 | 7 | RAM file system | `feat/ramfs` | Yes |
-| 8 | Final documentation, `v1.0.0` | `docs/final-polish` | |
+| 8 | Final documentation, `v1.0.0` | `docs/final-polish` | Yes |
+
+## Next
+- Viva preparation document (.docx)
 
 ## Ideas after v1.0.0
 - Round-robin multitasking with an Assembly context switch
