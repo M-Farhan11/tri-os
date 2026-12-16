@@ -684,10 +684,43 @@ void render_scene() {
     }
 }
 
+// Cursor fast path: a plain mouse move redraws only the cursor (two 10x15 patches) instead of a
+// full frame, which costs ~150 ms of host time under QEMU. The scene under the cursor is saved
+// after every full render so it can be put back when the cursor leaves.
+constexpr int CUR_W = 10, CUR_H = 15;  // gfx_draw_cursor covers x-1..x+8, y..y+14
+uint32_t cursor_under[CUR_W * CUR_H];
+int cursor_x = 0, cursor_y = 0;
+
+void cursor_patch(bool save) {
+    uint32_t* buf = fb_backbuffer();
+    int w = fb_width(), h = fb_height();
+    for (int r = 0; r < CUR_H; r++) {
+        for (int c = 0; c < CUR_W; c++) {
+            int px = cursor_x - 1 + c, py = cursor_y + r;
+            if (px < 0 || py < 0 || px >= w || py >= h) continue;
+            if (save) cursor_under[r * CUR_W + c] = buf[py * w + px];
+            else buf[py * w + px] = cursor_under[r * CUR_W + c];
+        }
+    }
+}
+
+void move_cursor_only(int x, int y) {
+    int ox = cursor_x, oy = cursor_y;
+    cursor_patch(false);  // put the old spot back
+    cursor_x = x; cursor_y = y;
+    cursor_patch(true);
+    gfx_reset_clip();
+    gfx_draw_cursor(x, y);
+    fb_present_rect(ox - 1, oy, CUR_W, CUR_H);
+    fb_present_rect(x - 1, y, CUR_W, CUR_H);
+}
+
 void render_all() {
     MouseState ms = mouse_state();
     ui_set_cursor(ms.x, ms.y);
     render_scene();
+    cursor_x = ms.x; cursor_y = ms.y;
+    cursor_patch(true);
     gfx_draw_cursor(ms.x, ms.y);
 }
 
@@ -1265,7 +1298,8 @@ void desktop_run() {
     fb_present();
     serial_line("desktop: fb ready\n");
 
-    uint32_t last_refresh = timer_ticks();
+    uint32_t last_refresh = timer_ticks(), last_full = timer_ticks();
+    bool hover_due = false;
     for (;;) {
         if (exit_to_cli) {
             fb_shutdown();
@@ -1279,9 +1313,13 @@ void desktop_run() {
         clip_tick();
         bool dirty = alex_rev != alex_revision();  // Alex changes show at once, not at the next refresh
         MouseEvent mev;
+        bool moved = false;
         while (mouse_poll(&mev)) {
             handle_mouse(mev);
-            dirty = true;
+            // Buttons mean clicks or drags: full frame. A plain move only needs the cursor now;
+            // hover highlights follow with a full frame at most 150 ms later.
+            if (mev.buttons || mev.pressed || mev.released) dirty = true;
+            else moved = true;
             last_input_tick = timer_ticks();
         }
         int key;
@@ -1305,9 +1343,17 @@ void desktop_run() {
             last_refresh = timer_ticks();
             dirty = true;
         }
+        if (moved && !dirty) {
+            MouseState ms = mouse_state();
+            move_cursor_only(ms.x, ms.y);
+            hover_due = true;
+        }
+        if (hover_due && timer_ticks() - last_full >= 15) dirty = true;
         if (dirty) {
             render_all();
             fb_present();
+            last_full = timer_ticks();
+            hover_due = false;
         }
         kstat_idle_wait(cpu_wait);
     }
