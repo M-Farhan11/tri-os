@@ -7,11 +7,33 @@ Assembly sits at the bottom (bootloader, interrupt stubs, port I/O, math and
 string routines) and freestanding C++ sits on top (drivers, heap, file system,
 shell). There is no GUI, no GRUB and no standard library.
 
-> **Status:** see [docs/current-state.md](docs/current-state.md) for what works today.
+![TriOS shell](docs/images/shell.png)
+
+## Commands
+
+| Group | Command | What it does |
+|---|---|---|
+| System | `help [command]` | List commands or explain one |
+| | `clear`, `echo <text>`, `about` | Clear the screen, print text, show the version |
+| | `color [text] [background]` | List or set screen colors |
+| | `history`, `uptime` | Recent commands (also up/down keys), time since boot |
+| | `reboot`, `halt` | Restart, power off |
+| | `crash` | Divide by zero on purpose to show the panic screen |
+| Assembly | `calc <a> <+ - * / %> <b>` | Signed 32-bit math with overflow detection |
+| | `cpuid`, `regs` | Identify the CPU, show registers and flags |
+| | `strlen <text>` | Count characters with `REPNE SCASB` |
+| Memory | `mem` | Heap usage and the BIOS memory map |
+| | `hexdump <address> [count]` | Raw memory; try `hexdump 0x7c00` to see the boot sector |
+| | `memtest` | Test the heap allocator |
+| Files | `ls`, `cat <file>`, `rm <file>` | List, print, delete |
+| | `write <file> <text>`, `append <file> <text>` | Create or replace, add a line |
+
+Files live in memory and disappear on reboot.
 
 ## Setup
 
-**Windows:** install [MSYS2](https://www.msys2.org), then run this in the
+**Windows:** install [MSYS2](https://www.msys2.org), then run
+`powershell -ExecutionPolicy Bypass -File scripts/setup.ps1`, or run this in the
 "MSYS2 UCRT64" terminal:
 
 ```bash
@@ -25,6 +47,8 @@ sudo apt install nasm clang lld llvm qemu-system-x86 make python3
 ```
 
 ## Build and run
+
+On Windows, use the "MSYS2 UCRT64" terminal and quote the folder path in `cd` if it has spaces.
 
 | Command | Effect |
 |---|---|

@@ -9,6 +9,7 @@
 ## Suggested areas after v1.0.0
 | Area | Good first changes |
 |---|---|
+| Heap (`kernel/mm/`) | Best-fit search, `krealloc` |
 | Assembly toolkit (`asmlib/`) | New math or string routines, each with a shell command |
 | Shell (`kernel/shell/`) | New commands, tab completion, colour themes |
 | File system (`kernel/fs/`) | Copy and rename commands, larger limits |
