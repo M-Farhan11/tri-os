@@ -1,76 +1,132 @@
 # TriOS
 
-A small 32-bit x86 kernel with a command-line interface, built as a semester
-project for **Computer Organization and Assembly Language (COAL)**.
+A 32-bit x86 desktop operating system and kernel built for **Computer Organization and Assembly Language (COAL)** using **NASM Assembly** at the hardware/boot layer and **freestanding C++17** on top.
 
-Assembly sits at the bottom (bootloader, interrupt stubs, port I/O, math and
-string routines) and freestanding C++ sits on top (drivers, heap, file system,
-multitasking, shell). There is no GUI, no GRUB and no standard library.
+TriOS boots via a custom two-stage BIOS bootloader into a protected-mode, paged kernel with Ring-3 `ELF32` multitasking, persistent `TRFS v2` disk storage, PBKDF2-SHA256 authentication, Intel `e1000` TCP/IPv4 networking, and a **1024×768×32 Graphical Desktop Environment** with 10 native applications (plus a dual-mode serial CLI shell).
 
 ![TriOS boot screen](docs/images/boot.png)
 ![TriOS shell](docs/images/shell.png)
 ![Background tasks](docs/images/tasks.png)
 
-## Commands
+---
 
-| Group | Command | What it does |
+## Starting Terminal Commands
+
+### Option 1: Windows PowerShell (from the repository folder)
+> TriOS's `Makefile` uses POSIX build tools (`cat`, `wc`, `tail`, `od`, `tr`, `truncate`) and the UCRT64 cross-target toolchain (`clang++ --target=i686-elf`). Run `make` through MSYS2 Bash from PowerShell:
+
+```powershell
+# Build TriOS and launch the Desktop OS in QEMU
+& "C:\msys64\usr\bin\bash.exe" -c 'export PATH=/ucrt64/bin:/usr/bin:$PATH; make run'
+
+# Build only (produces build/trios.img)
+& "C:\msys64\usr\bin\bash.exe" -c 'export PATH=/ucrt64/bin:/usr/bin:$PATH; make clean && make'
+
+# Run all 33 automated QEMU tests (headless)
+& "C:\msys64\usr\bin\bash.exe" -c 'export PATH=/ucrt64/bin:/usr/bin:$PATH; make test'
+```
+
+### Option 2: MSYS2 UCRT64 Terminal or Ubuntu / WSL Terminal
+Always quote the directory path if it contains spaces:
+
+```bash
+cd "/d/CUIWAH/5th sem/COL/semester project/tri-os"   # Windows MSYS2 UCRT64 path (adjust for Linux/WSL)
+make run
+```
+
+---
+
+## Required Dependencies
+
+Every tool below is required to assemble, compile, link, package, boot, and test TriOS (`requirements.txt` lists programs, **not** Python `pip` packages):
+
+| Dependency | Package / Tool | Why TriOS Needs It |
 |---|---|---|
-| System | `help [command]` | List commands or explain one |
-| | `clear`, `echo <text>`, `about` | Clear the screen, print text, show the version |
-| | `color [text] [background]` | List or set screen colors |
-| | `history`, `uptime` | Recent commands (also up/down keys), time since boot |
-| | `reboot`, `halt` | Restart, power off |
-| | `crash` | Divide by zero on purpose to show the panic screen |
-| Assembly | `calc <a> <+ - * / %> <b>` | Signed 32-bit math with overflow detection |
-| | `cpuid`, `regs` | Identify the CPU, show registers and flags |
-| | `strlen <text>` | Count characters with `REPNE SCASB` |
-| Memory | `mem` | Heap usage and the BIOS memory map |
-| | `hexdump <address> [count]` | Raw memory; try `hexdump 0x7c00` to see the boot sector |
-| | `memtest` | Test the heap allocator |
-| Files | `ls`, `cat <file>`, `rm <file>` | List, print, delete |
-| | `write <file> <text>`, `append <file> <text>` | Create or replace, add a line |
-| Tasks | `ps`, `kill <id>` | List tasks and their CPU use, stop one |
-| | `start <clock\|counter\|countdown>` | Run a demo program in the background |
+| **Assembler** | `nasm` | Assembles 16-bit bootloader (`boot/*.asm`) and 32-bit kernel/`asmlib` routines |
+| **C++ Compiler** | `clang` (`clang++ --target=i686-elf`) | Freestanding 32-bit ELF compilation (do **not** use MSYS2 `g++`, which targets Windows PE) |
+| **Linker** | `lld` (`ld.lld -m elf_i386`) | Links kernel + Assembly object files using `kernel/linker.ld` |
+| **Binary Utility** | `llvm` / `llvm-tools` (`llvm-objcopy`) | Converts `build/kernel.elf` into flat binary `build/kernel.bin` |
+| **Build Runner** | `make` + POSIX coreutils (`cat`, `wc`, `tail`, `od`, `tr`, `truncate`, `rm`) | Orchestrates compilation, boot-sector checks, and 2 MB image creation |
+| **Emulator** | `qemu` (`qemu-system-i386`) | Emulates x86 CPU, Bochs VBE framebuffer (`1024x768x32`), PS/2 mouse/kbd, ATA IDE disk, RTC, PC Speaker, and `e1000` NIC |
+| **Test Harness** | `python3` (standard library only) | Runs `tests/run_tests.py` over QEMU QMP sockets and serial logs |
+| **Version Control** | `git` | Source control and team collaboration |
 
-Files live in memory and disappear on reboot.
+### Installation Instructions
 
-## Setup
+#### Windows (MSYS2 UCRT64)
+1. Install **Git** and **MSYS2** into the default `C:\msys64` folder:
+   ```powershell
+   winget install Git.Git
+   winget install MSYS2.MSYS2
+   ```
+2. Run the automated setup script from the repository root in PowerShell:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File scripts\setup.ps1
+   ```
+   *(Or open the **MSYS2 UCRT64** terminal and run manually:)*
+   ```bash
+   pacman -S --needed mingw-w64-ucrt-x86_64-{nasm,clang,lld,llvm-tools,qemu,python} make
+   ```
 
-New here? Follow the [usage guide](docs/usage.md). The programs you need are listed in
-[requirements.txt](requirements.txt).
-
-**Windows:** install [MSYS2](https://www.msys2.org), then run
-`powershell -ExecutionPolicy Bypass -File scripts/setup.ps1`, or run this in the
-"MSYS2 UCRT64" terminal:
-
+#### Ubuntu / Debian / WSL
 ```bash
-pacman -S --needed mingw-w64-ucrt-x86_64-{nasm,clang,lld,llvm-tools,qemu,python} make
+sudo apt update
+sudo apt install -y git nasm clang lld llvm qemu-system-x86 make python3
 ```
 
-**Ubuntu / WSL:**
+---
 
-```bash
-sudo apt install nasm clang lld llvm qemu-system-x86 make python3
-```
-
-## Build and run
-
-On Windows, use the "MSYS2 UCRT64" terminal and quote the folder path in `cd` if it has spaces.
+## Build, Run & Test Targets
 
 | Command | Effect |
 |---|---|
-| `make` | Build `build/trios.img` |
-| `make run` | Boot it in a QEMU window |
-| `make test` | Boot it headless and run the automated tests |
-| `make debug` | Boot paused, waiting for GDB on port 1234 |
-| `make clean` | Delete build output |
+| `make` | Compiles kernel (`build/kernel.bin`, max `458,752` B) and builds 2 MB raw image `build/trios.img` |
+| `make run` | Boots `build/trios.img` in QEMU with serial logging (`stdio`) and `e1000` SLIRP networking (`-netdev user,id=n0 -device e1000,netdev=n0`) |
+| `make test` | Runs all **33 automated QEMU + QMP tests** headless (boot, paging, Ring-3 syscalls, `ELF32`, `TRFS v2`, `e1000` DHCP/ping, PBKDF2/ACL security, and GUI desktop login) |
+| `make debug` | Starts QEMU paused (`-s -S`) waiting for GDB on TCP port `1234` |
+| `make clean` | Removes the `build/` output directory |
+
+### Everything Needed to Run & Sign In
+- **Default Login Accounts** (PBKDF2-HMAC-SHA256 salted hashes stored in `system/users.db`):
+  - **Administrator:** username `admin` / password `trios`
+  - **Standard User:** username `guest` / password `guest`
+- **Desktop Environment & Apps:** Login/Lock screens, Desktop with draggable icons & context menu, Taskbar (Start, Global Search, pinned/running apps, Network/Volume/Notifications tray, RTC Clock & Calendar), **My PC**, **Terminal**, **Browser** (plaintext `http://` via IPv4/DNS/TCP — HTTPS/TLS not yet integrated), **Settings**, **Task Manager**, **Security Center**, **App Manager**, **Text Editor**, **Calculator**, and **Recovery**.
+- **Switching to CLI Mode Directly:**
+  - From Desktop: sign in as `admin`, open **Recovery**, and click **Drop to CLI** (unauthenticated pre-login Recovery is read-only).
+  - Or pass QEMU `fw_cfg`: `qemu-system-i386 -drive format=raw,file=build/trios.img -serial stdio -fw_cfg name=opt/trios,string=cli` (type `desktop` in CLI to return to the GUI).
+- **Disk Image Persistence:** Files in `TRFS v2` persist inside `build/trios.img` starting at LBA `1024+` across reboots (`make clean` removes `build/trios.img`).
+
+---
+
+## CLI Shell Commands
+
+| Group | Command | What it does |
+|---|---|---|
+| **System** | `help [command]` | List commands or explain one |
+| | `clear`, `echo <text>`, `about` | Clear screen, print text, show version |
+| | `color [text] [bg]`, `history`, `uptime` | Screen colors, command history, uptime ticks |
+| | `dmesg`, `net`, `ping <ip\|host>` | Kernel diagnostic log, e1000 IP config, ICMP ping |
+| | `desktop`, `sectest` | Launch GUI Desktop; run SHA-256/Auth/ACL self-test |
+| | `reboot`, `halt`, `crash` | Restart, ACPI power off, trigger divide-by-zero panic |
+| **Assembly** | `calc <a> <+ - * / %> <b>` | Signed 32-bit Assembly arithmetic with overflow detection |
+| | `cpuid`, `regs`, `strlen <text>` | CPU vendor/features, live register snapshot, `REPNE SCASB` length |
+| **Memory** | `mem`, `pages [vaddr]`, `memtest` | E820 map + PMM/CR3 stats, page-table lookup, heap allocator test |
+| | `hexdump <address> [count]` | Inspect mapped virtual memory (`hexdump 0x7c00` shows boot sector) |
+| **Files (`TRFS v2`)** | `ls`, `cat <file>`, `touch <file>`, `rm <file>` | List directory, print, create empty, delete |
+| | `write <file> <text>`, `append <file> <text>` | Write or append persistent disk files |
+| | `mkdir <dir>`, `rmdir <dir>`, `cd <dir>`, `pwd` | Hierarchical directories and navigation |
+| | `cp <src> <dst>`, `mv <src> <dst>`, `grep <text> <file>` | Copy, move/rename, text search |
+| | `chmod <mode> <path>`, `df` | Set octal-style hex ACL mode (`0x64`, `0x60`), show disk usage |
+| **Tasks & ELF** | `ps`, `kill <id>`, `start <program>` | Task list, stop task, run kernel/Ring-3 demos (`clock`, `counter`, `countdown`, `userdemo`, `userfault`) |
+| | `mkelf <file>`, `exec <file>` | Create sample i386 `ELF32` binary and execute in isolated `CR3` |
+
+---
 
 ## Documentation
 
-- [Usage](docs/usage.md): install, start, test and change the project
-- [Vision](docs/vision.md): why this project exists and what is out of scope
-- [Architecture](docs/architecture.md): layers, boot sequence, memory map
-- [Design](docs/design.md): the choices made and the reasons
-- [Roadmap](docs/roadmap.md): milestones
-- [Current state](docs/current-state.md): what works and known limits
-- [Team](docs/team.md): members and areas to extend
+- [Plan & Milestones](plan.md): Full project inventory, feature checkboxes, roadmap, and pending work
+- [Developer Handoff](HANDOFF.md): Latest changes, build commands, verified tests, and known issues
+- [Technical Architecture](TECHNICAL_ARCHITECTURE.md): Memory map, paging layout, HAL drivers, and GUI stack
+- [Security Audit](SECURITY_AUDIT.md): Security posture, fixed vulnerabilities, and open hardening items
+- [Testing Report](TESTING_REPORT.md): Build artifacts and full `33/33` QEMU test breakdown
+- [Setup & Build](SETUP_AND_BUILD.md) · [Usage](docs/usage.md) · [Architecture](docs/architecture.md) · [Current State](docs/current-state.md) · [Team](docs/team.md)
