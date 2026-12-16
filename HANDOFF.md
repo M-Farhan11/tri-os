@@ -10,8 +10,9 @@
 - **Branch / Latest Code Commit:** `main` @ `c82c83a` (`Complete virtual OS hardening, UI polish, Image Viewer, viva docs, 34/34 tests`)
 - **Current Milestone:** Virtual Desktop OS semester-project release **complete & verified** on QEMU (`qemu-system-i386`).
 - **Build Health:** `0` warnings, `0` errors; `build/kernel.bin` = **`258,664` bytes** out of **`458,752` bytes** maximum allowed (`~290 KB` headroom remaining).
-- **Test Health:** **37/37 automated QEMU + QMP tests PASS** (`make test`) + **13/13** Alex bridge unit tests.
+- **Test Health:** **37/37 automated QEMU + QMP tests PASS** (`make test`) + **30/30** Alex bridge unit tests.
 - **V3 work (branch `feat/alex-assistant`):** Alex assistant, boot splash, Diagnostics, Security Center rewrite, measured boot/FIM/firewall, priority scheduling, shortcuts/snapping/virtual desktops/clipboard/drag-and-drop. Feature states: [plan.md](plan.md) §6b; threat models: [SECURITY.md](SECURITY.md); tests: [TESTING.md](TESTING.md); roadmap: [ROADMAP.md](ROADMAP.md).
+- **Alex v2 + COAL performance (branch `feat/alex-v2`, one commit per roadmap row in [ROADMAP.md](ROADMAP.md)):** window/tab/desktop control, live system queries (`diag_query`), screen context and memory, instant fast path and pooled HTTPS for Alex; `asmlib/pixel.asm` (fills, blending, glyphs), `asmlib/sha256.asm`, `asm_rdtsc`, and the `bench`, extended `cpuid` and `disasm` commands. Details: [ai_assistant.md](ai_assistant.md) §0, [docs/viva.md](docs/viva.md).
 - **Target Execution Model:** Pure virtual QEMU machine (`qemu-system-i386`, `-vga std`, PS/2 kbd/mouse, Primary ATA PIO IDE, Intel `82540EM` `e1000` SLIRP NIC); physical bare-metal hardware is explicitly out of scope for this semester project.
 
 ---
@@ -34,7 +35,7 @@
 ## 3. Complete File Inventory (111 Tracked Files)
 
 - **Boot & Linker:** [boot/stage1.asm](boot/stage1.asm), [boot/stage2.asm](boot/stage2.asm), [kernel/linker.ld](kernel/linker.ld), [Makefile](Makefile)
-- **Assembly Toolkit:** [asmlib/cpu.asm](asmlib/cpu.asm), [asmlib/math.asm](asmlib/math.asm), [asmlib/memory.asm](asmlib/memory.asm), [asmlib/string.asm](asmlib/string.asm)
+- **Assembly Toolkit:** [asmlib/cpu.asm](asmlib/cpu.asm), [asmlib/math.asm](asmlib/math.asm), [asmlib/memory.asm](asmlib/memory.asm), [asmlib/string.asm](asmlib/string.asm), [asmlib/pixel.asm](asmlib/pixel.asm), [asmlib/sha256.asm](asmlib/sha256.asm); disassembler [kernel/shell/disasm.cpp](kernel/shell/disasm.cpp)
 - **Kernel Arch & Syscalls:** [kernel/kernel.cpp](kernel/kernel.cpp), [kernel/arch/entry.asm](kernel/arch/entry.asm), [kernel/arch/cpu.asm](kernel/arch/cpu.asm), [kernel/arch/gdt.asm](kernel/arch/gdt.asm), [kernel/arch/interrupts.asm](kernel/arch/interrupts.asm), [kernel/arch/interrupts.cpp](kernel/arch/interrupts.cpp), [kernel/arch/paging.asm](kernel/arch/paging.asm), [kernel/arch/ports.asm](kernel/arch/ports.asm), [kernel/arch/switch.asm](kernel/arch/switch.asm), [kernel/arch/panic.cpp](kernel/arch/panic.cpp), [kernel/arch/syscall.cpp](kernel/arch/syscall.cpp)
 - **Memory Management:** [kernel/mm/heap.cpp](kernel/mm/heap.cpp), [kernel/mm/pmm.cpp](kernel/mm/pmm.cpp), [kernel/mm/vmm.cpp](kernel/mm/vmm.cpp)
 - **Drivers & Storage:** [kernel/drivers/vga.cpp](kernel/drivers/vga.cpp), [kernel/drivers/serial.cpp](kernel/drivers/serial.cpp), [kernel/drivers/timer.cpp](kernel/drivers/timer.cpp), [kernel/drivers/keyboard.cpp](kernel/drivers/keyboard.cpp), [kernel/drivers/mouse.cpp](kernel/drivers/mouse.cpp), [kernel/drivers/fb.cpp](kernel/drivers/fb.cpp), [kernel/drivers/rtc.cpp](kernel/drivers/rtc.cpp), [kernel/drivers/pci.cpp](kernel/drivers/pci.cpp), [kernel/drivers/audio.cpp](kernel/drivers/audio.cpp), [kernel/drivers/ata.cpp](kernel/drivers/ata.cpp), [kernel/drivers/e1000.cpp](kernel/drivers/e1000.cpp), [kernel/fs/ramfs.cpp](kernel/fs/ramfs.cpp)
