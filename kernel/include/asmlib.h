@@ -21,7 +21,6 @@ void* memcpy(void* dest, const void* src, size_t count);
 void* memmove(void* dest, const void* src, size_t count);
 void* memset(void* dest, int value, size_t count);
 int memcmp(const void* a, const void* b, size_t count);
-void fast_fill_rect32(uint32_t* dst, uint32_t color, uint32_t dwords);
 void fast_blit_rgba32(uint32_t* dst, const uint32_t* src, uint32_t dwords);
 
 // string.asm
@@ -38,4 +37,13 @@ MathStatus asm_div(int a, int b, int* quotient, int* remainder);
 // cpu.asm
 void asm_cpuid(uint32_t leaf, CpuidResult* out);
 void asm_registers(RegisterSnapshot* out);
+uint64_t asm_rdtsc();  // CPU clock cycles since reset (EDX:EAX)
+
+// sha256.asm: one 64-byte block into the 8-word state (FIPS 180-4)
+void asm_sha256_compress(uint32_t state[8], const uint8_t block[64]);
+
+// pixel.asm
+void asm_fill32(uint32_t* dst, uint32_t color, uint32_t count);  // REP STOSD
+void asm_blend_row(uint32_t* dst, uint32_t color, uint32_t alpha, uint32_t count);
+void asm_glyph_blit(uint32_t* dst, uint32_t stride, const uint8_t glyph[8], uint32_t fg);  // 8x8 -> 8x16
 }

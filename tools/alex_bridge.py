@@ -20,8 +20,10 @@ import json
 import os
 import re
 import socket
+import struct
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.error
@@ -29,6 +31,7 @@ import urllib.parse
 import urllib.request
 import uuid
 import wave
+import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -56,6 +59,8 @@ Allowed actions (use only these, in the order they should run):
 - {{"op": "window", "do": one of {WINDOW_OPS}, "app": an app above or "this" for the focused window}}
 - {{"op": "app_tab", "app": "settings" | "diag" | "security", "tab": a tab name}}  opens the app on that tab.
   Tabs: {APP_TABS}
+- {{"op": "look", "question": "..."}}  ONLY when the user asks about what is on the screen ("what's on my
+  screen", "read this error"): the bridge takes a screenshot and answers from it
 - {{"op": "query", "what": one of {QUERIES}}}  live system data; put {{result}} in the reply to say it
 - {{"op": "desk", "to": 1-4 or "next" or "prev"}}   switch virtual desktop
 - {{"op": "calc_seq", "keys": "calculator keys, only 0-9 + - * / = C, start with C, end with ="}}
@@ -130,6 +135,8 @@ def validate_plan(obj):
             if app not in APP_TABS or tab not in APP_TABS[app]:
                 raise ValueError("unknown app tab")
             out.append(f"app_tab:{app},{tab}")
+        elif op == "look":  # handled by the bridge itself, never sent to the guest
+            out.append("look:" + " ".join(str(a.get("question") or "Describe the screen.").split())[:150])
         elif op == "query":
             if a.get("what") not in QUERIES:
                 raise ValueError("unknown query")
@@ -327,6 +334,8 @@ def fast_route(text, context=""):
         return [f"desk:{to}"], "Switching desktop."
     if re.fullmatch(r"lock(?: the| my)? (?:screen|computer|pc)", t):
         return ["lock_screen"], "Locking your screen."
+    if re.fullmatch(r"what(?:'s| is) on (?:my|the) screen|what do you see|(?:look at|describe|read) (?:my|the) screen", t):
+        return ["look:Describe what is on the screen."], ""
     if re.fullmatch(r"take a screenshot|screenshot", t):
         return ["screenshot"], "Screenshot saved."
     return None
@@ -425,6 +434,68 @@ def answer_from_data(router, question, data):
         except Exception as e:
             log(f"{name} answer failed ({short_error(e)})")
     return None
+
+
+# --------------------------------------------------------------------------- screen vision
+QMP_ADDR = ("127.0.0.1", 4444)  # make run exposes QMP here, on loopback only
+VISION_PROMPT = """You are Alex, looking at a screenshot of the TriOS desktop. Answer the user's question
+about it in one to three short spoken sentences. Read text exactly when asked. No markdown."""
+
+
+def png_encode(width, height, rgb):
+    """Minimal PNG (8-bit RGB, no filter) with zlib only, so the bridge needs no imaging library."""
+    stride = width * 3
+    raw = b"".join(b"\x00" + rgb[y * stride:(y + 1) * stride] for y in range(height))
+
+    def chunk(tag, data):
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(raw, 6)) + chunk(b"IEND", b""))
+
+
+def screen_png(addr=QMP_ADDR):
+    """Ask QEMU for the current frame over QMP (screendump writes a PPM) and return it as PNG."""
+    path = os.path.join(tempfile.gettempdir(), f"alex-screen-{os.getpid()}.ppm")
+    with socket.create_connection(addr, timeout=3) as sock:
+        f = sock.makefile("rw")
+        f.readline()  # greeting
+        for cmd in ({"execute": "qmp_capabilities"},
+                    {"execute": "screendump", "arguments": {"filename": path}}):
+            f.write(json.dumps(cmd) + "\n")
+            f.flush()
+            while True:
+                reply = json.loads(f.readline())
+                if "error" in reply:
+                    raise RuntimeError(reply["error"].get("desc", "QMP error"))
+                if "return" in reply:
+                    break
+    try:
+        with open(path, "rb") as fh:
+            data = fh.read()
+    finally:
+        os.remove(path)  # the frame may show private text: never leave it on disk
+    m = re.match(rb"P6\s+(\d+)\s+(\d+)\s+255\s", data)
+    if not m:
+        raise RuntimeError("unexpected screendump format")
+    w, h = int(m.group(1)), int(m.group(2))
+    return png_encode(w, h, data[m.end():m.end() + w * h * 3])
+
+
+def describe_screen(png, question):
+    key = os.environ.get("GEMINI_API_KEY")
+    if not key:
+        raise RuntimeError("GEMINI_API_KEY not set")
+    model = os.environ.get("ALEX_GEMINI_MODEL", GEMINI_DEFAULT)
+    data = http_json(
+        f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+        {"systemInstruction": {"parts": [{"text": VISION_PROMPT}]},
+         "contents": [{"role": "user", "parts": [
+             {"inline_data": {"mime_type": "image/png", "data": base64.b64encode(png).decode()}},
+             {"text": question}]}],
+         "generationConfig": {"temperature": 0.2, "thinkingConfig": {"thinkingLevel": "minimal"}}},
+        {"x-goog-api-key": key}, timeout=STT_TIMEOUT)
+    text = data["candidates"][0]["content"]["parts"][0]["text"]
+    return " ".join(text.replace("*", "").split())[:300]
 
 
 def short_error(e):
@@ -640,9 +711,11 @@ def fetch_web_page(raw_url):
 
 
 class Bridge:
-    def __init__(self, router=None, speak_fn=speak, record_fn=record_utterance, stt_fn=transcribe):
+    def __init__(self, router=None, speak_fn=speak, record_fn=record_utterance, stt_fn=transcribe,
+                 screen_fn=screen_png, vision_fn=describe_screen):
         self.router = router or Router()
         self.speak, self.record, self.stt = speak_fn, record_fn, stt_fn
+        self.screen, self.vision = screen_fn, vision_fn
         self.lock = threading.Lock()
         self.queue = []      # tasks waiting for the guest to fetch
         self.sent = {}       # id -> task, waiting for its ack
@@ -676,6 +749,10 @@ class Bridge:
             provider, (actions, reply) = "instant", fast
         else:
             provider, actions, reply = self.router.route(prompt, text)
+        looks = [a[5:] for a in actions if a.startswith("look:")]
+        if looks:  # screen vision runs here in the bridge; the guest only gets the other actions
+            actions = [a for a in actions if not a.startswith("look:")]
+            reply = self.look(looks[0])
         reply = reply.replace("{user}", self.display_name())
         self.history = (self.history + [f"{text} -> {', '.join(actions) or 'answer'}"])[-6:]
         # Say it now when the words do not depend on TriOS's result: a plain answer, or an action
@@ -692,6 +769,19 @@ class Bridge:
             self.speak(reply.replace("{result}", ""))
         elif not self.guest_online():
             self.speak("TriOS is not connected yet. Start it with make run, and I will do it once it is up.")
+
+    def look(self, question):
+        # TriOS polls only while someone is signed in, so a live poll proves a session; the login
+        # and lock screens are never captured (the login screen even shows the demo passwords).
+        if not self.guest_online() or not self.context:
+            return "Please sign in to TriOS first, then I can look at the screen."
+        if "locked" in self.context:
+            return "Your session is locked, so I will not look at the screen."
+        try:
+            return self.vision(self.screen(), question)
+        except Exception as e:
+            log(f"screen vision failed ({short_error(e)})")
+            return "I could not see the screen. Start TriOS with make run, which opens the QMP port I use."
 
     def listen_once(self, cue=True):
         if not self.mic.acquire(blocking=False):

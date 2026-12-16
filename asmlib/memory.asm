@@ -12,7 +12,6 @@ global memcpy
 global memmove
 global memset
 global memcmp
-global fast_fill_rect32
 global fast_blit_rgba32
 
 ; void* memcpy(void* dest, const void* src, size_t count)
@@ -83,20 +82,6 @@ memset:
     and ecx, 3
     rep stosb
     mov eax, [ebp + 8]
-    pop edi
-    pop ebp
-    ret
-
-; void fast_fill_rect32(uint32_t* dst, uint32_t color, uint32_t dwords)
-fast_fill_rect32:
-    push ebp
-    mov ebp, esp
-    push edi
-    mov edi, [ebp + 8]
-    mov eax, [ebp + 12]
-    mov ecx, [ebp + 16]
-    cld
-    rep stosd
     pop edi
     pop ebp
     ret

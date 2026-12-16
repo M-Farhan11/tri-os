@@ -61,8 +61,10 @@ $(IMAGE): $(BUILD)/stage1.bin $(BUILD)/stage2.bin $(BUILD)/kernel.bin
 	  $$($(NM) $(BUILD)/kernel.elf | grep ' __data_start$$' | cut -d' ' -f1)
 	@echo "built $@"
 
+# QMP on loopback lets the Alex bridge take a screenshot when asked "what's on my screen".
 run: $(IMAGE)
-	$(QEMU) -drive format=raw,file=$(IMAGE) -serial stdio -netdev user,id=n0 -device e1000,netdev=n0
+	$(QEMU) -drive format=raw,file=$(IMAGE) -serial stdio -netdev user,id=n0 -device e1000,netdev=n0 \
+	  -qmp tcp:127.0.0.1:4444,server=on,wait=off
 
 test: $(IMAGE)
 	$(PYTHON) tests/run_tests.py --qemu $(QEMU) --image $(IMAGE)

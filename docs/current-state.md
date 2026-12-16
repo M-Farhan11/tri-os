@@ -18,12 +18,17 @@
 - Priority scheduling (`nice`), kernel counters, `diag`, `fw`, `integrity`, `fim` commands
 - Desktop: rebindable shortcuts (Ctrl/Alt/Super), window snapping, 4 virtual desktops, clipboard history with privacy rules, drag-and-drop from My PC
 
+## Added in Alex v2 + COAL performance (branch `feat/alex-v2`)
+- Alex controls windows (close, minimize, maximize, restore, snap, front), virtual desktops and app tabs; answers live questions (CPU, memory, disk, network, tasks, uptime, windows, security) in a spoken sentence; sees the focused app/tab with every poll; remembers the last six turns
+- Faster Alex: exact commands answered without the LLM, kept-alive HTTPS, 100 ms polling while busy, early speech
+- Assembly: `asm_rdtsc`, `REP STOSD` fills, packed alpha blending, carry-flag glyph blitting, SHA-256 compression; `bench`, extended `cpuid` and a `disasm` x86 disassembler
+
 ## Still Outside Scope (Virtual QEMU Semester Project)
 - **TLS / HTTPS (`SEC-14`) & Full JS/CSS Engine:** Browser runs plaintext `http://` over `e1000` SLIRP cleanly; sites enforcing HTTPS require a future mbedTLS + X.509 integration
 - **Physical Hardware:** Virtual QEMU execution target only (`qemu-system-i386`); no bare-metal UEFI, USB, AHCI, or ACPI power management
 
 ## Tests
-**37/37 automated QEMU + QMP tests pass** via `make test`, plus 13 bridge unit tests (`python tools/test_alex_bridge.py`). See [TESTING.md](../TESTING.md).
+**37/37 automated QEMU + QMP tests pass** via `make test`, plus 30 bridge unit tests (`python tools/test_alex_bridge.py`). See [TESTING.md](../TESTING.md).
 
 ## Known limits
 - The kernel binary limit is `458,752` bytes (currently `258,664` bytes)

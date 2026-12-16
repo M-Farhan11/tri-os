@@ -87,6 +87,50 @@ class WindowOpTests(unittest.TestCase):
             ab.validate_plan({"actions": [{"op": "app_tab", "app": "calc", "tab": "x"}], "reply": "x"})
 
 
+class VisionTests(unittest.TestCase):
+    def test_png_encoder(self):
+        import struct, zlib
+        png = ab.png_encode(2, 1, b"\xff\x00\x00\x00\xff\x00")
+        self.assertTrue(png.startswith(b"\x89PNG\r\n\x1a\n"))
+        self.assertEqual(struct.unpack(">II", png[16:24]), (2, 1))
+        idat = png[png.index(b"IDAT") + 4:png.index(b"IEND") - 8]
+        self.assertEqual(zlib.decompress(idat), b"\x00\xff\x00\x00\x00\xff\x00")
+
+    def make(self, ctx="focus=calc;wins=calc*;desk=1;cpu=1;mem=9"):
+        self.spoken, self.asked = [], []
+        def llm(prompt):
+            return '{"actions": [{"op": "look", "question": "What error is shown?"}, {"op": "open_app", "app": "calc"}], "reply": "x"}'
+        b = ab.Bridge(router=ab.Router([("groq", llm)]), speak_fn=self.spoken.append,
+                      screen_fn=lambda: b"PNG", vision_fn=lambda png, q: self.asked.append((png, q)) or "It says disk full.")
+        b.next_body("admin", ctx)
+        return b
+
+    def test_look_is_answered_by_the_bridge_not_the_guest(self):
+        b = self.make()
+        b.handle_text("hmm, what does that error say and then open the calculator")
+        self.assertEqual(self.asked, [(b"PNG", "What error is shown?")])
+        body = b.next_body("admin")
+        self.assertIn("ACT=open_app:calc", body)
+        self.assertNotIn("look", body)
+        self.assertIn("SAY=It says disk full.", body)
+
+    def test_no_look_while_locked(self):
+        b = self.make("focus=desktop;wins=;desk=1;cpu=1;mem=9;locked")
+        b.handle_text("hmm, what does that error say and then open the calculator")
+        self.assertEqual(self.asked, [])
+        self.assertIn("locked", b.next_body("admin"))
+
+    def test_no_look_before_sign_in(self):
+        b = self.make()
+        b.last_poll = 0  # guest stopped polling: nobody is signed in
+        b.handle_text("hmm, what does that error say and then open the calculator")
+        self.assertEqual(self.asked, [])
+        self.assertIn("sign in", b.next_body("admin"))
+
+    def test_fast_path_look(self):
+        self.assertEqual(ab.fast_route("what's on my screen")[0], ["look:Describe what is on the screen."])
+
+
 class FastRouteTests(unittest.TestCase):
     def test_exact_commands_skip_the_llm(self):
         cases = {

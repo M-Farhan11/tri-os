@@ -6,6 +6,14 @@ section .text
 
 global asm_cpuid
 global asm_registers
+global asm_rdtsc
+
+; uint64_t asm_rdtsc(void)
+; The time-stamp counter ticks once per CPU clock since reset. RDTSC already leaves the 64-bit
+; count in EDX:EAX, which is exactly where cdecl returns a 64-bit value, so nothing else is needed.
+asm_rdtsc:
+    rdtsc
+    ret
 
 ; void asm_cpuid(uint32_t leaf, CpuidResult* out)
 asm_cpuid:
