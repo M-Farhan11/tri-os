@@ -12,6 +12,7 @@ Providers: Groq (primary, fastest) -> Gemini (fallback) -> local rules (offline)
 """
 import argparse
 import base64
+import http.client
 import io
 import json
 import os
@@ -193,17 +194,54 @@ GEMINI_DEFAULT = "gemini-3.5-flash-lite"
 UA = {"User-Agent": "trios-alex-bridge/1.0"}
 
 
-def http_json(url, body, headers, timeout=TIMEOUT):
-    req = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST",
-                                 headers={"Content-Type": "application/json", **UA, **headers})
+class Pool:
+    """One kept-alive HTTPS connection per API host. A fresh TLS connection measured 2-6 s on this
+    link versus 0.3-0.5 s for a reused one, so reuse is the single biggest latency win."""
+
+    def __init__(self):
+        self.conns, self.locks, self.guard = {}, {}, threading.Lock()
+
+    def post(self, url, data, headers, timeout):
+        u = urllib.parse.urlsplit(url)
+        path = u.path + (f"?{u.query}" if u.query else "")
+        with self.guard:
+            lock = self.locks.setdefault(u.netloc, threading.Lock())
+        with lock:  # one request at a time per connection
+            for attempt in (0, 1):
+                conn = self.conns.get(u.netloc)
+                if conn is None:
+                    conn = self.conns[u.netloc] = http.client.HTTPSConnection(u.netloc, timeout=timeout)
+                conn.timeout = timeout
+                if conn.sock is not None:
+                    conn.sock.settimeout(timeout)
+                try:
+                    conn.request("POST", path, data, {**UA, **headers})
+                    r = conn.getresponse()
+                    return r.status, r.reason, r.read()
+                except (http.client.HTTPException, ConnectionError, OSError):
+                    conn.close()
+                    del self.conns[u.netloc]
+                    if attempt or isinstance(sys.exc_info()[1], TimeoutError):
+                        raise  # a timeout is not a stale socket: do not wait twice
+
+
+POOL = Pool()
+
+
+def http_post(url, data, headers, timeout=TIMEOUT):
+    """POST bytes; returns the body or raises urllib.error.HTTPError for non-2xx (callers read e.code)."""
     for attempt in (0, 1):  # one retry: Gemini answers 503 "high demand" spikes that clear in a second
-        try:
-            with urllib.request.urlopen(req, timeout=timeout) as r:
-                return json.loads(r.read())
-        except urllib.error.HTTPError as e:
-            if attempt or e.code not in (429, 503):
-                raise
-            time.sleep(1.5)
+        status, reason, body = POOL.post(url, data, headers, timeout)
+        if status < 300:
+            return body
+        if attempt or status not in (429, 503):
+            raise urllib.error.HTTPError(url, status, reason, None, io.BytesIO(body))
+        time.sleep(1.5)
+
+
+def http_json(url, body, headers, timeout=TIMEOUT):
+    return json.loads(http_post(url, json.dumps(body).encode(), {"Content-Type": "application/json", **headers},
+                                timeout))
 
 
 ANSWER_PROMPT = """You are Alex, the voice of the TriOS desktop. You get the user's question and live system
@@ -493,12 +531,10 @@ def transcribe(wav):
                     f"--{boundary}\r\nContent-Disposition: form-data; name=\"language\"\r\n\r\nen\r\n"
                     f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.wav\"\r\n"
                     "Content-Type: audio/wav\r\n\r\n").encode() + wav + f"\r\n--{boundary}--\r\n".encode()
-            req = urllib.request.Request(
-                "https://api.groq.com/openai/v1/audio/transcriptions", data=body, method="POST",
-                headers={**UA, "Authorization": f"Bearer {os.environ['GROQ_API_KEY']}",
-                         "Content-Type": f"multipart/form-data; boundary={boundary}"})
-            with urllib.request.urlopen(req, timeout=STT_TIMEOUT) as r:
-                return json.loads(r.read()).get("text", "").strip()
+            data = http_post("https://api.groq.com/openai/v1/audio/transcriptions", body,
+                             {"Authorization": f"Bearer {os.environ['GROQ_API_KEY']}",
+                              "Content-Type": f"multipart/form-data; boundary={boundary}"}, STT_TIMEOUT)
+            return json.loads(data).get("text", "").strip()
         except Exception as e:
             log("groq speech-to-text failed:", short_error(e))
     if os.environ.get("GEMINI_API_KEY"):
