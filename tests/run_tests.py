@@ -357,6 +357,16 @@ def test_files(vm):
     equal(vm.run("rm notes"), "notes: file not found\n")
     check(vm.run("write onlyname"), "Usage: write <file> <text>")
     check(vm.run("write " + "n" * 48 + " x"), "1 to 47 characters")
+    for i in range(1, 13):
+        vm.run(f"append log line {i}")
+    equal(vm.run("head log 2"), "line 1\nline 2\n")
+    equal(vm.run("tail log 3"), "line 10\nline 11\nline 12\n")
+    equal(vm.run("wc log"), "12 lines, 24 words, 87 bytes  log\n")
+    check(vm.run("head log"), "line 10\n")
+    check(vm.run("head log 0"), "Line count must be a positive number")
+    check(vm.run("find LOG"), "/log\n")
+    check(vm.run("find zzz"), "No paths contain")
+    equal(vm.run("tail nothing"), "nothing: file not found\n")
 
 
 def test_file_limit(vm):

@@ -57,6 +57,79 @@ void cmd_cat(const Args& args) {
     for (uint32_t i = 0; i < file->size; i++) console_putc(file->data[i]);
 }
 
+// head/tail: lines [first, first + count) of a file. A last line without '\n' still counts.
+void print_lines(const File* file, uint32_t first, uint32_t count) {
+    uint32_t line = 0;
+    for (uint32_t i = 0; i < file->size && line < first + count; i++) {
+        if (line >= first) console_putc(file->data[i]);
+        if (file->data[i] == '\n') line++;
+    }
+    if (file->size && file->data[file->size - 1] != '\n' && line >= first && line < first + count) console_putc('\n');
+}
+
+uint32_t count_lines(const File* file) {
+    uint32_t n = 0;
+    for (uint32_t i = 0; i < file->size; i++) if (file->data[i] == '\n') n++;
+    return n + (file->size && file->data[file->size - 1] != '\n' ? 1 : 0);
+}
+
+bool line_count_arg(const Args& args, uint32_t& n) {
+    n = 10;
+    if (args.count > 2 && (!parse_u32(args.values[2], n) || n == 0)) {
+        kprintf("Line count must be a positive number\n");
+        return false;
+    }
+    return true;
+}
+
+void cmd_head(const Args& args) {
+    uint32_t n;
+    const File* file = line_count_arg(args, n) ? open_readable(args.values[1]) : nullptr;
+    if (file) print_lines(file, 0, n);
+}
+
+void cmd_tail(const Args& args) {
+    uint32_t n;
+    const File* file = line_count_arg(args, n) ? open_readable(args.values[1]) : nullptr;
+    if (!file) return;
+    uint32_t total = count_lines(file);
+    print_lines(file, total > n ? total - n : 0, n);
+}
+
+void cmd_wc(const Args& args) {
+    const File* file = open_readable(args.values[1]);
+    if (!file) return;
+    uint32_t words = 0;
+    bool in_word = false;
+    for (uint32_t i = 0; i < file->size; i++) {
+        bool space = file->data[i] == ' ' || file->data[i] == '\n' || file->data[i] == '\t' || file->data[i] == '\r';
+        if (!space && !in_word) words++;
+        in_word = !space;
+    }
+    kprintf("%u lines, %u words, %u bytes  %s\n", count_lines(file), words, file->size, args.values[1]);
+}
+
+// find <text>: every path containing text, case-insensitive. Names are visible to ls anyway.
+void cmd_find(const Args& args) {
+    const char* want = args.values[1];
+    uint32_t wlen = strlen(want), found = 0;
+    for (int i = 0; i < FS_MAX_FILES; i++) {
+        const File* file = fs_slot(i);
+        if (!file) continue;
+        uint32_t nlen = strlen(file->name);
+        for (uint32_t s0 = 0; s0 + wlen <= nlen; s0++) {
+            uint32_t k = 0;
+            while (k < wlen && (file->name[s0 + k] | 0x20) == (want[k] | 0x20)) k++;
+            if (k == wlen) {
+                kprintf("/%s%s\n", file->name, file->is_dir ? "/" : "");
+                found++;
+                break;
+            }
+        }
+    }
+    if (!found) kprintf("No paths contain \"%s\"\n", want);
+}
+
 // Each write or append stores one line of text.
 void store_line(const Args& args, FsStatus (*store)(const char*, const char*, uint32_t)) {
     char text[SHELL_LINE_SIZE + 1];
@@ -157,6 +230,10 @@ const Command commands[] = {
     {"mv", "mv <src> <dst>", "Rename a file", 2, cmd_mv},
     {"touch", "touch <file>", "Create an empty file if missing", 1, cmd_touch},
     {"grep", "grep <text> <file>", "Print matching lines from a file", 2, cmd_grep},
+    {"head", "head <file> [lines]", "Print the first lines of a file (10)", 1, cmd_head},
+    {"tail", "tail <file> [lines]", "Print the last lines of a file (10)", 1, cmd_tail},
+    {"wc", "wc <file>", "Count lines, words and bytes", 1, cmd_wc},
+    {"find", "find <text>", "List paths containing text", 1, cmd_find},
     {"mkdir", "mkdir <dir>", "Create a directory", 1, cmd_mkdir},
     {"rmdir", "rmdir <dir>", "Remove an empty directory", 1, cmd_rmdir},
     {"cd", "cd [dir]", "Change current directory", 0, cmd_cd},
