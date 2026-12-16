@@ -17,7 +17,8 @@
 
 namespace {
 constexpr const char* BRIDGE = "http://10.0.2.2:8765";
-constexpr uint32_t POLL_ONLINE = 40;    // 400 ms while the bridge answers
+constexpr uint32_t POLL_ONLINE = 40;    // 400 ms while the bridge is idle
+constexpr uint32_t POLL_BUSY = 10;      // 100 ms while it is listening or thinking: a plan is coming
 constexpr uint32_t POLL_OFFLINE = 500;  // 5 s back-off so a missing bridge never stalls the desktop
 constexpr int LOG_LINES = 32, LOG_COLS = 72, RES_CAP = 200;
 
@@ -413,10 +414,11 @@ void alex_tick() {
     const char* body = bridge_get(path);
     bool was = alex.online;
     alex.online = body != nullptr;
-    alex.next_poll = timer_ticks() + (alex.online ? POLL_ONLINE : POLL_OFFLINE);
     if (alex.online != was) add_log(alex.online ? Who::Act : Who::Err,
                                     alex.online ? "Bridge connected at 10.0.2.2:8765" : "Bridge disconnected");
-    if (body) execute_plan(const_cast<char*>(body));
+    if (body) execute_plan(const_cast<char*>(body));  // also refreshes host_state
+    bool busy = strcmp(alex.host_state, "listening") == 0 || strcmp(alex.host_state, "thinking") == 0;
+    alex.next_poll = timer_ticks() + (!alex.online ? POLL_OFFLINE : busy ? POLL_BUSY : POLL_ONLINE);
 }
 
 void alex_draw(int cx, int cy, int cw, int ch) {
