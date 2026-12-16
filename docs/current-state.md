@@ -11,9 +11,10 @@
 - Shell with history: `help clear echo about color history uptime reboot halt crash`
 - Assembly toolkit: `calc cpuid regs strlen`
 - Heap with `kmalloc`/`kfree`, and `mem hexdump memtest`
+- RAM file system: `ls cat write append rm`
 
 ## Not built yet
-- Everything in milestones 7-8 of the [roadmap](roadmap.md)
+- Final documentation (milestone 8) of the [roadmap](roadmap.md)
 
 ## Known limits
 - The kernel binary may be at most 448 KB (the loader's temporary area)
