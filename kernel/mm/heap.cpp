@@ -6,6 +6,7 @@
 // does not stay broken into small pieces.
 #include "heap.h"
 #include "bootinfo.h"
+#include "cpu.h"
 #include "panic.h"
 
 extern "C" char __kernel_end[];  // from kernel/linker.ld
@@ -60,6 +61,7 @@ void heap_init() {
 }
 
 void* kmalloc(size_t size) {
+    InterruptLock lock;
     if (size == 0 || size > heap_size) return nullptr;
     uint32_t needed = (size + ALIGNMENT - 1) & ~(ALIGNMENT - 1);
 
@@ -79,6 +81,7 @@ void* kmalloc(size_t size) {
 }
 
 void kfree(void* pointer) {
+    InterruptLock lock;
     if (!pointer) return;
     uint32_t address = reinterpret_cast<uint32_t>(pointer);
     if (address % ALIGNMENT || address < heap_start + sizeof(Block) || address >= heap_start + heap_size) {
@@ -94,6 +97,7 @@ void kfree(void* pointer) {
 }
 
 HeapStats heap_stats() {
+    InterruptLock lock;
     HeapStats stats = {};
     stats.start = heap_start;
     stats.total = heap_size;

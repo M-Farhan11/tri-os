@@ -1,4 +1,5 @@
 #include "vga.h"
+#include "cpu.h"
 #include "ports.h"
 
 namespace {
@@ -37,6 +38,7 @@ void vga_init() {
 }
 
 void vga_clear() {
+    InterruptLock lock;
     for (int i = 0; i < WIDTH * HEIGHT; i++) screen[i] = cell(' ');
     row = column = 0;
     update_cursor();
@@ -66,6 +68,11 @@ void vga_putc(char c) {
     }
     if (row == HEIGHT) scroll();
     update_cursor();
+}
+
+void vga_write_at(int at_row, int at_column, const char* text) {
+    volatile uint16_t* out = screen + at_row * WIDTH + at_column;
+    while (*text) *out++ = static_cast<uint16_t>(static_cast<uint8_t>(*text++) | 0x1F00);
 }
 
 void vga_set_color(Color foreground, Color background) {

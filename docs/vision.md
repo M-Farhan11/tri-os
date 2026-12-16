@@ -17,4 +17,4 @@ conventions, addressing, segmentation, interrupts and port I/O.
 
 ## Out of scope
 GUI, networking, user mode, paging, persistent storage and real
-hardware support. Multitasking was left out of v1.0.0 and is planned next. Some of these are good extensions; see the [roadmap](roadmap.md).
+hardware support. Some of these are good extensions; see the [roadmap](roadmap.md).

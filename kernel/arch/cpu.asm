@@ -6,6 +6,8 @@ section .text
 
 global cpu_enable_interrupts
 global cpu_disable_interrupts
+global cpu_lock
+global cpu_unlock
 global cpu_wait
 global cpu_halt
 global cpu_divide_by_zero
@@ -16,6 +18,22 @@ cpu_enable_interrupts:
 
 cpu_disable_interrupts:
     cli
+    ret
+
+; uint32_t cpu_lock()
+; Turns interrupts off and returns the old EFLAGS, so cpu_unlock can put back
+; whatever was set before. Plain CLI/STI would not nest: the inner STI would
+; turn interrupts on while the outer code still needs them off.
+cpu_lock:
+    pushfd                          ; EFLAGS can only be read through the stack
+    pop eax
+    cli
+    ret
+
+; void cpu_unlock(uint32_t eflags)
+cpu_unlock:
+    push dword [esp + 4]
+    popfd
     ret
 
 ; Sleep until the next interrupt. STI takes effect only after the following

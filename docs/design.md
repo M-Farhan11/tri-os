@@ -37,6 +37,20 @@ instead of silent damage. The cost is a linear search, which is fine at this sca
 **RAM file system.** A fixed table of 32 entries with contents on the heap. New
 content is fully built before the old is freed, so a failed write changes nothing.
 
+**Multitasking.** Round robin: each timer tick moves to the next task that can run.
+It is preemptive, so a program that never gives up the CPU cannot freeze the shell.
+- The PIC is acknowledged *before* the handler runs. Otherwise a switch would delay the
+  acknowledgement and stop the timer.
+- A new task gets a hand-made stack that looks as if it had called `task_switch` before,
+  so starting and resuming a task use the same code.
+- `kprintf`, the heap and the file system turn interrupts off while they change shared
+  data. They restore the old flag instead of always using `sti`, so calls can nest.
+- The shell is task 0 and cannot sleep or be killed, so a task to run always exists.
+- A finished task cannot free the stack it stands on. It stays listed as `finished`
+  until `kill` or until its slot is needed.
+- The lowest word of each stack holds a marker, checked at every switch, so a stack
+  overflow causes a panic. The cost: an overflow is noticed only at the next switch.
+
 **Shell.** Commands are rows in tables. Adding one means writing a handler and
 adding a row; `help` picks it up automatically.
 

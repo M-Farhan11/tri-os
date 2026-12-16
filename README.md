@@ -5,10 +5,11 @@ project for **Computer Organization and Assembly Language (COAL)**.
 
 Assembly sits at the bottom (bootloader, interrupt stubs, port I/O, math and
 string routines) and freestanding C++ sits on top (drivers, heap, file system,
-shell). There is no GUI, no GRUB and no standard library.
+multitasking, shell). There is no GUI, no GRUB and no standard library.
 
 ![TriOS boot screen](docs/images/boot.png)
 ![TriOS shell](docs/images/shell.png)
+![Background tasks](docs/images/tasks.png)
 
 ## Commands
 
@@ -28,6 +29,8 @@ shell). There is no GUI, no GRUB and no standard library.
 | | `memtest` | Test the heap allocator |
 | Files | `ls`, `cat <file>`, `rm <file>` | List, print, delete |
 | | `write <file> <text>`, `append <file> <text>` | Create or replace, add a line |
+| Tasks | `ps`, `kill <id>` | List tasks and their CPU use, stop one |
+| | `start <clock\|counter\|countdown>` | Run a demo program in the background |
 
 Files live in memory and disappear on reboot.
 

@@ -1,10 +1,12 @@
 #include "console.h"
 #include <stdarg.h>
 #include <stdint.h>
+#include "cpu.h"
 #include "serial.h"
 #include "vga.h"
 
 void console_putc(char c) {
+    InterruptLock lock;
     vga_putc(c);
     if (c == '\n') serial_putc('\r');
     serial_putc(c);
@@ -15,6 +17,7 @@ void console_putc(char c) {
 }
 
 void console_write(const char* text) {
+    InterruptLock lock;
     while (*text) console_putc(*text++);
 }
 
@@ -51,6 +54,7 @@ void print_number(uint32_t value, uint32_t base, bool negative, int width, bool 
 }  // namespace
 
 void kprintf(const char* format, ...) {
+    InterruptLock lock;  // one call is never mixed with another task's output
     va_list args;
     va_start(args, format);
     for (; *format; format++) {

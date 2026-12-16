@@ -1,5 +1,6 @@
 #include "ramfs.h"
 #include "asmlib.h"
+#include "cpu.h"
 #include "heap.h"
 
 namespace {
@@ -16,6 +17,7 @@ File* find(const char* name) {
 // The new buffer is complete before the old one is freed, so if anything fails
 // the file is left as it was.
 FsStatus store(const char* name, bool append, const char* data, uint32_t size) {
+    InterruptLock lock;
     uint32_t length = strlen(name);
     if (length == 0 || length > FS_MAX_NAME) return FsStatus::BadName;
 
@@ -64,6 +66,7 @@ FsStatus fs_append(const char* name, const char* data, uint32_t size) {
 }
 
 FsStatus fs_remove(const char* name) {
+    InterruptLock lock;
     File* file = find(name);
     if (!file) return FsStatus::NotFound;
     kfree(file->data);

@@ -16,9 +16,7 @@
 | Work | Branch | Done |
 |---|---|---|
 | Boot logo and progress bar | `feat/boot-logo` | Yes |
-| Multitasking, `ps` and `kill` | `feat/multitasking` | |
-
-Details are in [team.md](team.md).
+| Multitasking, `ps`, `start` and `kill` | `feat/multitasking` | Yes |
 
 - Viva preparation document (.docx)
 

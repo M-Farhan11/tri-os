@@ -35,6 +35,7 @@ extern const CommandGroup system_commands;
 extern const CommandGroup asm_commands;
 extern const CommandGroup memory_commands;
 extern const CommandGroup file_commands;
+extern const CommandGroup task_commands;
 
 void shell_run();  // never returns
 void shell_help(const Args& args);

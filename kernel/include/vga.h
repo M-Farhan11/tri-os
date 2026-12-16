@@ -10,6 +10,8 @@ enum class Color : uint8_t {
 void vga_init();
 void vga_clear();
 void vga_putc(char c);
+// White on blue at a fixed place. Does not move the cursor; must fit on the line.
+void vga_write_at(int at_row, int at_column, const char* text);
 void vga_set_color(Color foreground, Color background);
 Color vga_foreground();
 Color vga_background();
