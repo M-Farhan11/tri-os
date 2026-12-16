@@ -8,6 +8,7 @@ global cpu_enable_interrupts
 global cpu_disable_interrupts
 global cpu_wait
 global cpu_halt
+global cpu_divide_by_zero
 
 cpu_enable_interrupts:
     sti
@@ -29,3 +30,11 @@ cpu_halt:
     cli
     hlt
     jmp cpu_halt
+
+; Deliberately raise exception 0, used by the "crash" command.
+cpu_divide_by_zero:
+    mov eax, 1
+    xor edx, edx
+    xor ecx, ecx
+    div ecx
+    ret
