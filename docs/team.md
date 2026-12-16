@@ -2,9 +2,9 @@
 
 | Member | Role |
 |---|---|
-| M-Farhan11 | Lead: builds the complete first version |
-| Member 2 (name to be added) | Refinement and extensions |
-| Member 3 (name to be added) | Refinement and extensions |
+| Farhan (M-Farhan11) | Lead: builds the complete first version |
+| Akif | Refinement and extensions |
+| Hamza | Refinement and extensions |
 
 ## Suggested areas after v1.0.0
 | Area | Good first changes |
