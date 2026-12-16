@@ -8,3 +8,5 @@ void hmac_sha256(const uint8_t* key, size_t key_len, const uint8_t* data, size_t
 void pbkdf2_sha256(const uint8_t* password, size_t pass_len, const uint8_t* salt, size_t salt_len,
                    uint32_t iterations, uint8_t out[32]);
 bool ct_equal(const uint8_t* a, const uint8_t* b, size_t len);
+void csprng_seed(uint32_t entropy);
+void csprng_bytes(uint8_t* out, size_t len);

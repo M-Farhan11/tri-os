@@ -10,7 +10,7 @@ QEMU    ?= qemu-system-i386
 PYTHON  ?= python3
 
 CXXFLAGS := --target=i686-elf -march=i686 -std=c++17 -O2 -g -Wall -Wextra \
-            -ffreestanding -fno-exceptions -fno-rtti -fno-stack-protector \
+            -ffreestanding -fno-exceptions -fno-rtti -fstack-protector-strong \
             -fno-threadsafe-statics -fno-pic -fno-strict-aliasing \
             -fno-asynchronous-unwind-tables -mgeneral-regs-only \
             -Ikernel/include -MMD -MP

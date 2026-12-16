@@ -1,7 +1,17 @@
 #include "panic.h"
+#include <stdint.h>
 #include "console.h"
 #include "cpu.h"
 #include "vga.h"
+
+extern "C" {
+uintptr_t __stack_chk_guard = 0x005A4E3Cu;  // NUL high byte hardens against C-string stack overflows
+
+[[noreturn]] void __stack_chk_fail() {
+    panic("Stack buffer overflow", nullptr);
+    for (;;) cpu_halt();
+}
+}
 
 void panic(const char* reason, const InterruptFrame* frame) {
     cpu_disable_interrupts();

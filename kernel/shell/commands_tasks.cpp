@@ -59,15 +59,15 @@ void countdown_program() {
     kprintf("\ncountdown: finished\n");
 }
 
-// Ring-3 user-mode helpers placed in .user_text (mapped PAGE_USER read-only).
-[[gnu::section(".user_text"), gnu::noinline]]
+// Ring-3 user-mode helpers placed in .user_text (mapped PAGE_USER read-only; no_stack_protector avoids reading Ring-0 __stack_chk_guard).
+[[gnu::section(".user_text"), gnu::noinline, gnu::no_stack_protector]]
 uint32_t user_sys3(uint32_t num, uint32_t a1, uint32_t a2) {
     uint32_t ret;
     asm volatile("int $0x80" : "=a"(ret) : "a"(num), "b"(a1), "c"(a2) : "memory");
     return ret;
 }
 
-[[gnu::section(".user_text")]]
+[[gnu::section(".user_text"), gnu::no_stack_protector]]
 void userdemo_program() {
     char msg[24];
     msg[0] = '\n'; msg[1] = 'u'; msg[2] = 's'; msg[3] = 'e'; msg[4] = 'r';
@@ -82,7 +82,7 @@ void userdemo_program() {
 }
 
 // Attempts an illegal write to kernel memory from Ring 3 to prove isolation.
-[[gnu::section(".user_text")]]
+[[gnu::section(".user_text"), gnu::no_stack_protector]]
 void userfault_program() {
     volatile uint32_t* kernel_mem = reinterpret_cast<volatile uint32_t*>(0x00100000);
     *kernel_mem = 0xDEADBEEF;

@@ -101,6 +101,31 @@ class VM:
             else:
                 self.key(KEYS.get(c, c))
 
+    def move_and_click(self, tx, ty):
+        # Clamp PS/2 relative cursor to (0, 0) then step accurately to (tx, ty).
+        for _ in range(13):
+            self.qmp("input-send-event", events=[
+                {"type": "rel", "data": {"axis": "x", "value": -100}},
+                {"type": "rel", "data": {"axis": "y", "value": -100}},
+            ])
+            time.sleep(0.01)
+        cx, cy = 0, 0
+        while cx < tx or cy < ty:
+            dx = min(80, tx - cx)
+            dy = min(80, ty - cy)
+            evs = []
+            if dx: evs.append({"type": "rel", "data": {"axis": "x", "value": dx}})
+            if dy: evs.append({"type": "rel", "data": {"axis": "y", "value": dy}})
+            self.qmp("input-send-event", events=evs)
+            cx += dx
+            cy += dy
+            time.sleep(0.01)
+        time.sleep(0.02)
+        self.qmp("input-send-event", events=[{"type": "btn", "data": {"down": True, "button": "left"}}])
+        time.sleep(0.02)
+        self.qmp("input-send-event", events=[{"type": "btn", "data": {"down": False, "button": "left"}}])
+        time.sleep(0.05)
+
     def output(self):
         try:
             with open(self.log, "rb") as f:
@@ -519,6 +544,32 @@ def test_desktop_gui_boot_and_login(qemu, image):
         assert os.path.getsize(ppm_path) > 1024 * 768 * 3, "Desktop framebuffer dump too small"
 
 
+def test_desktop_apps_and_recovery_security(qemu, image):
+    with VM(qemu, image, gui=True, extra_args=["-netdev", "user,id=n0", "-device", "e1000,netdev=n0"]) as vm:
+        vm.wait_for("desktop: fb ready")
+        # 1. Pre-login Recovery opens in read-only mode (Drop to CLI must be denied)
+        vm.move_and_click(396, 528)
+        vm.wait_for("desktop: recovery mode")
+        vm.move_and_click(548, 302)  # Drop to CLI button
+        time.sleep(0.25)
+        assert "\ntrios> " not in vm.output(), "Unauthenticated Recovery allowed Drop to CLI!"
+        vm.move_and_click(752, 208)  # Back to Login
+
+        # 2. Sign in as admin -> Capture Screenshot -> Image Viewer opens automatically
+        vm.type("trios\n")
+        vm.wait_for("desktop: login ok")
+        vm.move_and_click(850, 746)  # Tray Screenshot icon
+        vm.wait_for("desktop: screenshot ok")
+
+        # 3. Start menu -> Lock Screen -> Unlock
+        vm.move_and_click(46, 746)   # Start button
+        time.sleep(0.1)
+        vm.move_and_click(286, 278)  # Start Menu -> Lock
+        vm.wait_for("desktop: locked")
+        vm.type("trios\n")
+        vm.wait_for("desktop: unlock ok")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--qemu", default="qemu-system-i386")
@@ -530,7 +581,8 @@ def main():
     failed = 0
     for name, function in tests:
         try:
-            if name in ("test_disk_persistence", "test_network_stack", "test_desktop_gui_boot_and_login"):
+            if name in ("test_disk_persistence", "test_network_stack",
+                        "test_desktop_gui_boot_and_login", "test_desktop_apps_and_recovery_security"):
                 function(args.qemu, args.image)
             else:
                 with VM(args.qemu, args.image) as vm:

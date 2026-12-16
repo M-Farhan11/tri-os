@@ -2,7 +2,7 @@
 
 A 32-bit x86 desktop operating system and kernel built for **Computer Organization and Assembly Language (COAL)** using **NASM Assembly** at the hardware/boot layer and **freestanding C++17** on top.
 
-TriOS boots via a custom two-stage BIOS bootloader into a protected-mode, paged kernel with Ring-3 `ELF32` multitasking, persistent `TRFS v2` disk storage, PBKDF2-SHA256 authentication, Intel `e1000` TCP/IPv4 networking, and a **1024×768×32 Graphical Desktop Environment** with 10 native applications (plus a dual-mode serial CLI shell).
+TriOS boots via a custom two-stage BIOS bootloader into a protected-mode, paged kernel with Ring-3 `ELF32` multitasking, persistent `TRFS v2` disk storage, PBKDF2-SHA256 authentication, Intel `e1000` TCP/IPv4 networking, and a **1024×768×32 Graphical Desktop Environment** with 11 native applications & Screenshot Utility (plus a dual-mode serial CLI shell).
 
 ![TriOS boot screen](docs/images/boot.png)
 ![TriOS shell](docs/images/shell.png)
@@ -22,7 +22,7 @@ TriOS boots via a custom two-stage BIOS bootloader into a protected-mode, paged 
 # Build only (produces build/trios.img)
 & "C:\msys64\usr\bin\bash.exe" -c 'export PATH=/ucrt64/bin:/usr/bin:$PATH; make clean && make'
 
-# Run all 33 automated QEMU tests (headless)
+# Run all 34 automated QEMU tests (headless)
 & "C:\msys64\usr\bin\bash.exe" -c 'export PATH=/ucrt64/bin:/usr/bin:$PATH; make test'
 ```
 
@@ -82,7 +82,7 @@ sudo apt install -y git nasm clang lld llvm qemu-system-x86 make python3
 |---|---|
 | `make` | Compiles kernel (`build/kernel.bin`, max `458,752` B) and builds 2 MB raw image `build/trios.img` |
 | `make run` | Boots `build/trios.img` in QEMU with serial logging (`stdio`) and `e1000` SLIRP networking (`-netdev user,id=n0 -device e1000,netdev=n0`) |
-| `make test` | Runs all **33 automated QEMU + QMP tests** headless (boot, paging, Ring-3 syscalls, `ELF32`, `TRFS v2`, `e1000` DHCP/ping, PBKDF2/ACL security, and GUI desktop login) |
+| `make test` | Runs all **34 automated QEMU + QMP tests** headless (boot, paging, Ring-3 syscalls, `ELF32`, `TRFS v2`, `e1000` DHCP/ping, CSPRNG/PBKDF2/ACL security, and interactive GUI desktop flows) |
 | `make debug` | Starts QEMU paused (`-s -S`) waiting for GDB on TCP port `1234` |
 | `make clean` | Removes the `build/` output directory |
 
@@ -90,7 +90,7 @@ sudo apt install -y git nasm clang lld llvm qemu-system-x86 make python3
 - **Default Login Accounts** (PBKDF2-HMAC-SHA256 salted hashes stored in `system/users.db`):
   - **Administrator:** username `admin` / password `trios`
   - **Standard User:** username `guest` / password `guest`
-- **Desktop Environment & Apps:** Login/Lock screens, Desktop with draggable icons & context menu, Taskbar (Start, Global Search, pinned/running apps, Network/Volume/Notifications tray, RTC Clock & Calendar), **My PC**, **Terminal**, **Browser** (plaintext `http://` via IPv4/DNS/TCP — HTTPS/TLS not yet integrated), **Settings**, **Task Manager**, **Security Center**, **App Manager**, **Text Editor**, **Calculator**, and **Recovery**.
+- **Desktop Environment & Apps:** Login/Lock screens, Desktop with draggable icons & context menu, corner-resizable windows with hover feedback, Taskbar (Start logo, Search, 5 pinned apps, active-window underline, Network/Volume/Screenshot/Notifications tray, RTC Clock & Calendar), **My PC** (Places sidebar, search, sort, copy/cut/paste, properties), **Terminal** (quick chips, colored prompt, Tab completion, scroll), **Browser** (`about:home` + plaintext `http://` via IPv4/DNS/TCP — HTTPS/TLS not yet integrated), **Settings** (11 tabs, 4 wallpapers incl. Ubuntu Sunset, 4 accent colors), **Task Manager**, **Security Center**, **App Manager**, **Text Editor**, **Calculator**, **Image Viewer** (24bpp BMP), **Screenshot Utility**, and **Recovery**.
 - **Switching to CLI Mode Directly:**
   - From Desktop: sign in as `admin`, open **Recovery**, and click **Drop to CLI** (unauthenticated pre-login Recovery is read-only).
   - Or pass QEMU `fw_cfg`: `qemu-system-i386 -drive format=raw,file=build/trios.img -serial stdio -fw_cfg name=opt/trios,string=cli` (type `desktop` in CLI to return to the GUI).
@@ -128,5 +128,5 @@ sudo apt install -y git nasm clang lld llvm qemu-system-x86 make python3
 - [Developer Handoff](HANDOFF.md): Latest changes, build commands, verified tests, and known issues
 - [Technical Architecture](TECHNICAL_ARCHITECTURE.md): Memory map, paging layout, HAL drivers, and GUI stack
 - [Security Audit](SECURITY_AUDIT.md): Security posture, fixed vulnerabilities, and open hardening items
-- [Testing Report](TESTING_REPORT.md): Build artifacts and full `33/33` QEMU test breakdown
-- [Setup & Build](SETUP_AND_BUILD.md) · [Usage](docs/usage.md) · [Architecture](docs/architecture.md) · [Current State](docs/current-state.md) · [Team](docs/team.md)
+- [Testing Report](TESTING_REPORT.md): Build artifacts and full `34/34` QEMU test breakdown
+- [Viva Guide](docs/viva.md) · [Setup & Build](SETUP_AND_BUILD.md) · [Usage](docs/usage.md) · [Architecture](docs/architecture.md) · [Current State](docs/current-state.md) · [Team](docs/team.md)

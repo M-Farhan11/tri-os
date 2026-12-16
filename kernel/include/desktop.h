@@ -14,6 +14,7 @@ enum class AppId : int {
     Editor,
     Calc,
     Recovery,
+    ImageViewer,
     Count
 };
 
@@ -34,10 +35,12 @@ constexpr int TASKBAR_H = 44;
 void desktop_run();  // initializes graphics/mouse and enters the desktop loop
 void desktop_open_app(AppId app);
 void desktop_open_editor_file(const char* path);
+void desktop_open_image_file(const char* path);
 void desktop_open_mypc_dir(const char* path);
 void desktop_open_settings_tab(int tab);
 void desktop_terminal_run(const char* cmd);
 void desktop_notify(const char* title, const char* body);
+bool desktop_take_screenshot(char* out_path, int cap);
 void desktop_request_exit_to_cli();
 
 // Shared app rendering & input callbacks (implemented in kernel/gui/apps.cpp).

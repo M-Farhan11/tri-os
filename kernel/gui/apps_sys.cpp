@@ -50,15 +50,22 @@ void draw_settings(int cx, int cy, int cw, int ch) {
 
     if (set_st.tab == 0) {  // Display
         gfx_draw_text(px, y, "Theme:", t.text_muted);
-        ui_btn(px + 80, y - 4, 90, 26, "Dark", gfx_theme().dark);
-        ui_btn(px + 178, y - 4, 90, 26, "Light", !gfx_theme().dark);
-        y += 42;
+        ui_btn(px + 86, y - 4, 84, 26, "Dark", gfx_theme().dark);
+        ui_btn(px + 178, y - 4, 84, 26, "Light", !gfx_theme().dark);
+        y += 38;
         gfx_draw_text(px, y, "Wallpaper:", t.text_muted);
-        ui_btn(px + 96, y - 4, 80, 26, "Indigo", gfx_wallpaper() == 0);
-        ui_btn(px + 182, y - 4, 80, 26, "Teal", gfx_wallpaper() == 1);
-        ui_btn(px + 268, y - 4, 80, 26, "Slate", gfx_wallpaper() == 2);
+        ui_btn(px + 86, y - 4, 68, 26, "Indigo", gfx_wallpaper() == 0);
+        ui_btn(px + 160, y - 4, 68, 26, "Teal", gfx_wallpaper() == 1);
+        ui_btn(px + 234, y - 4, 68, 26, "Slate", gfx_wallpaper() == 2);
+        ui_btn(px + 308, y - 4, 72, 26, "Ubuntu", gfx_wallpaper() == 3);
+        y += 38;
+        gfx_draw_text(px, y, "Accent:", t.text_muted);
+        ui_btn(px + 86, y - 4, 68, 26, "Blue", t.accent == 0xFF3B82F6);
+        ui_btn(px + 160, y - 4, 68, 26, "Orange", t.accent == 0xFFE95420);
+        ui_btn(px + 234, y - 4, 68, 26, "Green", t.accent == 0xFF10B981);
+        ui_btn(px + 308, y - 4, 72, 26, "Violet", t.accent == 0xFF8B5CF6);
         y += 42;
-        gfx_draw_text(px, y, "Resolution: 1024x768 32-bit Linear Framebuffer", t.text);
+        gfx_draw_text(px, y, "Display: Bochs VBE 1024x768 32-bit Linear Framebuffer", t.text);
     } else if (set_st.tab == 1) {  // Sound
         gfx_draw_text(px, y, audio_is_muted() ? "Status: Muted" : "Status: Active (PC Speaker)", t.text);
         y += 32;
@@ -152,11 +159,16 @@ void click_settings(int rx, int ry, int cw, int ch) {
     }
     int px = 140, y = 54;
     if (set_st.tab == 0) {
-        if (ui_in(rx, ry, px + 80, y - 4, 90, 26)) gfx_set_dark(true);
-        else if (ui_in(rx, ry, px + 178, y - 4, 90, 26)) gfx_set_dark(false);
-        else if (ui_in(rx, ry, px + 96, y + 38, 80, 26)) gfx_set_wallpaper(0);
-        else if (ui_in(rx, ry, px + 182, y + 38, 80, 26)) gfx_set_wallpaper(1);
-        else if (ui_in(rx, ry, px + 268, y + 38, 80, 26)) gfx_set_wallpaper(2);
+        if (ui_in(rx, ry, px + 86, y - 4, 84, 26)) gfx_set_dark(true);
+        else if (ui_in(rx, ry, px + 178, y - 4, 84, 26)) gfx_set_dark(false);
+        else if (ui_in(rx, ry, px + 86, y + 34, 68, 26)) gfx_set_wallpaper(0);
+        else if (ui_in(rx, ry, px + 160, y + 34, 68, 26)) gfx_set_wallpaper(1);
+        else if (ui_in(rx, ry, px + 234, y + 34, 68, 26)) gfx_set_wallpaper(2);
+        else if (ui_in(rx, ry, px + 308, y + 34, 72, 26)) gfx_set_wallpaper(3);
+        else if (ui_in(rx, ry, px + 86, y + 72, 68, 26)) gfx_set_accent(0xFF3B82F6);
+        else if (ui_in(rx, ry, px + 160, y + 72, 68, 26)) gfx_set_accent(0xFFE95420);
+        else if (ui_in(rx, ry, px + 234, y + 72, 68, 26)) gfx_set_accent(0xFF10B981);
+        else if (ui_in(rx, ry, px + 308, y + 72, 72, 26)) gfx_set_accent(0xFF8B5CF6);
     } else if (set_st.tab == 1) {
         if (ui_in(rx, ry, px, y + 32, 100, 26)) audio_set_muted(!audio_is_muted());
         else if (ui_in(rx, ry, px + 110, y + 32, 110, 26)) audio_beep(660, 80);
@@ -247,7 +259,14 @@ void draw_taskmgr(int cx, int cy, int cw, int ch) {
 
     int ty = cy + 78;
     gfx_fill_rect(cx + 8, ty, cw - 16, 22, t.surface_alt);
-    gfx_draw_text(cx + 14, ty + 3, "PID  NAME          RING  STATE     TICKS", t.text_muted);
+    gfx_draw_text(cx + 14, ty + 3, "PID  NAME          RING  STATE     TICKS   CPU%", t.text_muted);
+
+    uint32_t total_ticks = 0;
+    for (int id = 0; id < MAX_TASKS; id++) {
+        const Task* tk = task_slot(id);
+        if (tk) total_ticks += tk->ticks_used;
+    }
+    if (total_ticks == 0) total_ticks = 1;
 
     for (int id = 0; id < MAX_TASKS; id++) {
         const Task* tk = task_slot(id);
@@ -267,11 +286,15 @@ void draw_taskmgr(int cx, int cy, int cw, int ch) {
         ui_fmt_s(row, rp, 80, st);
         while (rp < 35) row[rp++] = ' ';
         ui_fmt_u(row, rp, 80, tk->ticks_used);
+        while (rp < 43) row[rp++] = ' ';
+        uint32_t pct = (tk->ticks_used * 100u) / total_ticks;
+        ui_fmt_u(row, rp, 80, pct); ui_fmt_s(row, rp, 80, "%");
         gfx_draw_text(cx + 14, ry + 2, row, sel ? 0xFFFFFFFF : t.text);
     }
 
     ui_btn(cx + 10, cy + ch - 32, 96, 24, "End Task", false, true);
-    gfx_draw_text(cx + 116, cy + ch - 28, tm_msg, t.text_muted);
+    ui_btn(cx + 114, cy + ch - 32, 110, 24, "Run ELF Demo", true);
+    gfx_draw_text(cx + 232, cy + ch - 28, tm_msg, t.text_muted, (cw - 240) / FONT_W);
 }
 
 void click_taskmgr(int rx, int ry, int cw, int ch) {
@@ -280,6 +303,16 @@ void click_taskmgr(int rx, int ry, int cw, int ch) {
         KillStatus ks = task_kill(tm_selected);
         shell_copy(tm_msg, 48, ks == KillStatus::Ok ? "Task stopped"
                               : (ks == KillStatus::IsShell ? "Kernel shell protected" : "Not found"));
+        return;
+    }
+    if (ui_in(rx, ry, 114, ch - 32, 110, 24)) {
+        fs_mkdir("apps");
+        console_set_sink([](char) {});
+        shell_exec_line("mkelf apps/hello.elf");
+        console_set_sink(nullptr);
+        int tid = -1;
+        ElfStatus st = elf_exec("apps/hello.elf", &tid);
+        shell_copy(tm_msg, 48, st == ElfStatus::Ok ? "Started ELF task" : elf_message(st));
         return;
     }
     int ly = 78 + 24;
@@ -462,19 +495,143 @@ void click_recovery(int rx, int ry, int cw, int ch) {
         }
     }
 }
+// ============================================================================
+// 11. IMAGE VIEWER & SCREENSHOT HELPER (.bmp Viewer from TRFS v2)
+// ============================================================================
+struct ImgState {
+    char path[FS_MAX_NAME + 1];
+    char status[64];
+    bool focus_path;
+} img_st = {};
+
+inline uint16_t bmp_u16(const uint8_t* p) { return static_cast<uint16_t>(p[0] | (p[1] << 8)); }
+inline uint32_t bmp_u32(const uint8_t* p) {
+    return static_cast<uint32_t>(p[0] | (p[1] << 8) | (p[2] << 16) | (p[3] << 24));
+}
+
+void seed_sample_bmp() {
+    if (fs_find("pics/trios.bmp")) return;
+    fs_mkdir("pics");
+    const uint32_t w = 32, h = 32, stride = w * 3;
+    uint8_t bmp[54 + stride * h];
+    memset(bmp, 0, sizeof(bmp));
+    bmp[0] = 'B'; bmp[1] = 'M';
+    uint32_t fsz = sizeof(bmp);
+    memcpy(bmp + 2, &fsz, 4);
+    bmp[10] = 54; bmp[14] = 40;
+    memcpy(bmp + 18, &w, 4);
+    memcpy(bmp + 22, &h, 4);
+    bmp[26] = 1; bmp[28] = 24;
+    for (uint32_t y = 0; y < h; y++) {
+        for (uint32_t x = 0; x < w; x++) {
+            uint8_t* px = bmp + 54 + (h - 1 - y) * stride + x * 3;
+            bool border = (x < 2 || y < 2 || x >= 30 || y >= 30);
+            bool cross = ((x >= 13 && x <= 18 && y >= 7 && y <= 24) || (y >= 13 && y <= 18 && x >= 7 && x <= 24));
+            px[0] = border ? 0xF6 : (cross ? 0xFF : static_cast<uint8_t>(40 + y * 4));
+            px[1] = border ? 0x82 : (cross ? 0xFF : static_cast<uint8_t>(24 + x * 3));
+            px[2] = border ? 0x3B : (cross ? 0xFF : 0x1E);
+        }
+    }
+    fs_write("pics/trios.bmp", reinterpret_cast<const char*>(bmp), sizeof(bmp));
+}
+
+void draw_imageviewer(int cx, int cy, int cw, int ch) {
+    const Theme& t = gfx_theme();
+    ui_box(cx + 8, cy + 8, cw - 232, 24, img_st.path, img_st.focus_path);
+    ui_btn(cx + cw - 218, cy + 8, 58, 24, "Open");
+    ui_btn(cx + cw - 154, cy + 8, 146, 24, "Capture Screen", true);
+
+    int vx = cx + 8, vy = cy + 40, vw = cw - 16, vh = ch - 72;
+    gfx_round_rect(vx, vy, vw, vh, 3, t.surface_alt, t.border);
+
+    const File* f = fs_find(img_st.path);
+    if (!f || f->is_dir || !f->data || f->size < 54) {
+        gfx_draw_text(vx + 16, vy + 20, "No BMP loaded. Enter path above or click 'Capture Screen'.", t.text_muted);
+    } else if (!fs_can_read(f)) {
+        gfx_draw_text(vx + 16, vy + 20, "Permission denied reading image file.", t.danger);
+    } else {
+        const uint8_t* raw = reinterpret_cast<const uint8_t*>(f->data);
+        if (raw[0] != 'B' || raw[1] != 'M' || bmp_u16(raw + 28) != 24) {
+            gfx_draw_text(vx + 16, vy + 20, "Unsupported format (only uncompressed 24-bit BMP supported).", t.danger);
+        } else {
+            uint32_t off = bmp_u32(raw + 10);
+            int32_t bw = static_cast<int32_t>(bmp_u32(raw + 18));
+            int32_t bh = static_cast<int32_t>(bmp_u32(raw + 22));
+            bool top_down = (bh < 0);
+            if (bh < 0) bh = -bh;
+            uint32_t row_bytes = (static_cast<uint32_t>(bw) * 3u + 3u) & ~3u;
+            if (bw <= 0 || bh <= 0 || bw > 640 || bh > 480 ||
+                off >= f->size || row_bytes * static_cast<uint32_t>(bh) > f->size - off) {
+                gfx_draw_text(vx + 16, vy + 20, "Invalid or truncated BMP dimensions.", t.danger);
+            } else {
+                int dst_w = vw - 16, dst_h = vh - 16;
+                int draw_w = bw, draw_h = bh;
+                if (draw_w * 3 <= dst_w && draw_h * 3 <= dst_h) { draw_w *= 3; draw_h *= 3; }
+                else if (draw_w * 2 <= dst_w && draw_h * 2 <= dst_h) { draw_w *= 2; draw_h *= 2; }
+                else {
+                    if (draw_w > dst_w) { draw_h = (draw_h * dst_w) / draw_w; draw_w = dst_w; }
+                    if (draw_h > dst_h) { draw_w = (draw_w * dst_h) / draw_h; draw_h = dst_h; }
+                }
+                int ox = vx + (vw - draw_w) / 2, oy = vy + (vh - draw_h) / 2;
+                for (int dy = 0; dy < draw_h; dy++) {
+                    int sy = (dy * bh) / draw_h;
+                    int file_row = top_down ? sy : (bh - 1 - sy);
+                    const uint8_t* rp = raw + off + static_cast<uint32_t>(file_row) * row_bytes;
+                    for (int dx = 0; dx < draw_w; dx++) {
+                        int sx = (dx * bw) / draw_w;
+                        uint32_t col = 0xFF000000u | (rp[sx * 3 + 2] << 16) | (rp[sx * 3 + 1] << 8) | rp[sx * 3 + 0];
+                        gfx_put_pixel(ox + dx, oy + dy, col);
+                    }
+                }
+                char info[48]; int ip = 0;
+                ui_fmt_u(info, ip, 48, static_cast<uint32_t>(bw)); ui_fmt_s(info, ip, 48, "x");
+                ui_fmt_u(info, ip, 48, static_cast<uint32_t>(bh)); ui_fmt_s(info, ip, 48, " 24bpp BMP");
+                shell_copy(img_st.status, sizeof(img_st.status), info);
+            }
+        }
+    }
+    gfx_draw_text(cx + 10, cy + ch - 22, img_st.status, t.text_muted);
+}
+
+void click_imageviewer(int rx, int ry, int cw, int ch) {
+    (void)ch;
+    img_st.focus_path = false;
+    if (ui_in(rx, ry, 8, 8, cw - 232, 24)) { img_st.focus_path = true; return; }
+    if (ui_in(rx, ry, cw - 218, 8, 58, 24)) {
+        shell_copy(img_st.status, sizeof(img_st.status), fs_find(img_st.path) ? "Loaded" : "File not found");
+        return;
+    }
+    if (ui_in(rx, ry, cw - 154, 8, 146, 24)) {
+        char sp[FS_MAX_NAME + 1];
+        if (desktop_take_screenshot(sp, sizeof(sp))) {
+            shell_copy(img_st.path, sizeof(img_st.path), sp);
+            shell_copy(img_st.status, sizeof(img_st.status), "Captured desktop screenshot");
+        } else {
+            shell_copy(img_st.status, sizeof(img_st.status), "Screenshot failed (disk/limit)");
+        }
+    }
+}
 }  // namespace
+
+void desktop_open_image_file(const char* path) {
+    shell_copy(img_st.path, sizeof(img_st.path), path ? path : "pics/trios.bmp");
+    desktop_open_app(AppId::ImageViewer);
+}
 
 void sys_apps_init() {
     set_st.tab = 0;
+    seed_sample_bmp();
+    shell_copy(img_st.path, sizeof(img_st.path), "pics/trios.bmp");
 }
 
 void sys_app_draw(const Window& win, int cx, int cy, int cw, int ch) {
     switch (win.app) {
-        case AppId::Settings: draw_settings(cx, cy, cw, ch); break;
-        case AppId::TaskMgr:  draw_taskmgr(cx, cy, cw, ch); break;
-        case AppId::Security: draw_security(cx, cy, cw, ch); break;
-        case AppId::AppMgr:   draw_appmgr(cx, cy, cw, ch); break;
-        case AppId::Recovery: draw_recovery(cx, cy, cw, ch); break;
+        case AppId::Settings:    draw_settings(cx, cy, cw, ch); break;
+        case AppId::TaskMgr:     draw_taskmgr(cx, cy, cw, ch); break;
+        case AppId::Security:    draw_security(cx, cy, cw, ch); break;
+        case AppId::AppMgr:      draw_appmgr(cx, cy, cw, ch); break;
+        case AppId::Recovery:    draw_recovery(cx, cy, cw, ch); break;
+        case AppId::ImageViewer: draw_imageviewer(cx, cy, cw, ch); break;
         default: break;
     }
 }
@@ -482,15 +639,17 @@ void sys_app_draw(const Window& win, int cx, int cy, int cw, int ch) {
 void sys_app_click(const Window& win, int rx, int ry, int cw, int ch, bool right_btn) {
     (void)right_btn;
     switch (win.app) {
-        case AppId::Settings: click_settings(rx, ry, cw, ch); break;
-        case AppId::TaskMgr:  click_taskmgr(rx, ry, cw, ch); break;
-        case AppId::Security: click_security(rx, ry, cw, ch); break;
-        case AppId::AppMgr:   click_appmgr(rx, ry, cw, ch); break;
-        case AppId::Recovery: click_recovery(rx, ry, cw, ch); break;
+        case AppId::Settings:    click_settings(rx, ry, cw, ch); break;
+        case AppId::TaskMgr:     click_taskmgr(rx, ry, cw, ch); break;
+        case AppId::Security:    click_security(rx, ry, cw, ch); break;
+        case AppId::AppMgr:      click_appmgr(rx, ry, cw, ch); break;
+        case AppId::Recovery:    click_recovery(rx, ry, cw, ch); break;
+        case AppId::ImageViewer: click_imageviewer(rx, ry, cw, ch); break;
         default: break;
     }
 }
 
 void sys_app_key(const Window& win, int key) {
     if (win.app == AppId::Settings) key_settings(key);
+    else if (win.app == AppId::ImageViewer && img_st.focus_path) ui_type_char(img_st.path, sizeof(img_st.path), key);
 }

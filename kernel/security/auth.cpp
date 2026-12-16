@@ -15,14 +15,10 @@ UserAccount users[AUTH_MAX_USERS];
 bool logged_in = false;
 bool locked = false;
 int active_idx = -1;
-uint32_t prng_state = 0x5452494Fu;
 
 void next_salt(uint8_t salt[16]) {
-    prng_state ^= timer_ticks() + 0x9E3779B9u;
-    for (int i = 0; i < 16; i++) {
-        prng_state = prng_state * 1664525u + 1013904223u;
-        salt[i] = static_cast<uint8_t>(prng_state >> 24);
-    }
+    csprng_seed(timer_ticks());
+    csprng_bytes(salt, 16);
 }
 
 void hash_password(const char* password, const uint8_t salt[16], uint8_t out[32]) {

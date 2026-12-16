@@ -3,6 +3,7 @@
 #include "ata.h"
 #include "auth.h"
 #include "console.h"
+#include "elf.h"
 #include "keyboard.h"
 #include "net.h"
 #include "ramfs.h"
@@ -16,8 +17,21 @@ void sys_app_key(const Window& win, int key);
 void sys_apps_init();
 
 namespace {
+bool ends_with_ci(const char* s, const char* suf) {
+    if (!s || !suf) return false;
+    int ls = static_cast<int>(strlen(s)), lf = static_cast<int>(strlen(suf));
+    if (ls < lf) return false;
+    for (int i = 0; i < lf; i++) {
+        char a = s[ls - lf + i], b = suf[i];
+        if (a >= 'A' && a <= 'Z') a += 32;
+        if (b >= 'A' && b <= 'Z') b += 32;
+        if (a != b) return false;
+    }
+    return true;
+}
+
 // ============================================================================
-// 1. MY PC (File Explorer)
+// 1. MY PC (File Explorer with Sidebar, Breadcrumbs, Scroll & File Ops)
 // ============================================================================
 struct MyPcState {
     char path[FS_MAX_NAME + 1];
@@ -26,11 +40,20 @@ struct MyPcState {
     char clip_src[FS_MAX_NAME + 1];
     bool clip_cut;
     int selected;       // index in filtered view
+    int scroll;
     int focus_field;    // 0 = none, 1 = search, 2 = new_name
     bool sort_by_size;
     bool show_props;
     char status[64];
 } mypc = {};
+
+const char* const mypc_places[5][2] = {
+    {"Home (/)", ""},
+    {"docs",     "docs"},
+    {"apps",     "apps"},
+    {"shots",    "shots"},
+    {"system",   "system"},
+};
 
 struct FsEntryView {
     const File* f;
@@ -83,129 +106,161 @@ void draw_mypc(int cx, int cy, int cw, int ch) {
     uint32_t used_s = fs_disk_used_sectors(), tot_s = fs_disk_total_sectors();
     int pct = tot_s > 0 ? static_cast<int>((used_s * 100u) / tot_s) : 0;
     char dinfo[72]; int p = 0;
-    ui_fmt_s(dinfo, p, 72, ata_ready() ? "TRFS (C:) Persistent  " : "RAMFS (C:) Volatile  ");
+    ui_fmt_s(dinfo, p, 72, ata_ready() ? "Local Disk (C:) TRFS v2  " : "RAM Disk (C:)  ");
     ui_fmt_u(dinfo, p, 72, used_s / 2); ui_fmt_s(dinfo, p, 72, " / ");
     ui_fmt_u(dinfo, p, 72, tot_s / 2); ui_fmt_s(dinfo, p, 72, " KB");
-    gfx_round_rect(cx + 8, cy + 8, cw - 16, 30, 3, t.surface_alt, t.border);
-    gfx_draw_text(cx + 16, cy + 15, dinfo, t.text);
-    ui_bar(cx + cw - 140, cy + 16, 120, 14, pct, t.accent);
+    gfx_round_rect(cx + 8, cy + 8, cw - 16, 28, 3, t.surface_alt, t.border);
+    gfx_draw_text(cx + 16, cy + 14, dinfo, t.text);
+    ui_bar(cx + cw - 140, cy + 15, 120, 14, pct, t.accent);
 
+    // Quick-Access Sidebar (Ubuntu / Windows Explorer style)
+    int side_w = 114;
+    gfx_round_rect(cx + 8, cy + 42, side_w, ch - 72, 3, t.surface_alt, t.border);
+    gfx_draw_text(cx + 14, cy + 48, "Places", t.text_muted);
+    for (int i = 0; i < 5; i++) {
+        bool cur = (strcmp(mypc.path, mypc_places[i][1]) == 0);
+        ui_btn(cx + 12, cy + 68 + i * 28, side_w - 8, 24, mypc_places[i][0], false, false, cur);
+    }
+
+    int px = cx + 128, pw = cw - 136;
     // Navigation + Search bar
-    ui_btn(cx + 8, cy + 46, 42, 24, "Up");
+    ui_btn(px, cy + 42, 38, 24, "Up");
     char path_disp[64]; int pp = 0;
     ui_fmt_s(path_disp, pp, 64, "/"); ui_fmt_s(path_disp, pp, 64, mypc.path);
-    gfx_round_rect(cx + 56, cy + 46, cw - 236, 24, 3, t.surface_alt, t.border);
-    gfx_draw_text(cx + 64, cy + 50, path_disp, t.text);
-    ui_box(cx + cw - 174, cy + 46, 166, 24, mypc.search, mypc.focus_field == 1);
+    gfx_round_rect(px + 44, cy + 42, pw - 196, 24, 3, t.surface_alt, t.border);
+    gfx_draw_text(px + 52, cy + 46, path_disp, t.text, (pw - 210) / FONT_W);
+    ui_box(px + pw - 146, cy + 42, 146, 24, mypc.search, mypc.focus_field == 1);
 
-    // Toolbar
-    int ty = cy + 78;
-    ui_box(cx + 8, ty, 130, 24, mypc.new_name, mypc.focus_field == 2);
-    ui_btn(cx + 144, ty, 64, 24, "+File", true);
-    ui_btn(cx + 212, ty, 64, 24, "+Dir");
-    ui_btn(cx + 280, ty, 52, 24, "Copy");
-    ui_btn(cx + 336, ty, 44, 24, "Cut");
-    ui_btn(cx + 384, ty, 56, 24, "Paste");
-    ui_btn(cx + 444, ty, 56, 24, "Ren");
-    ui_btn(cx + 504, ty, 56, 24, "Del", false, true);
-    ui_btn(cx + 564, ty, 58, 24, mypc.sort_by_size ? "Size" : "Name");
-    ui_btn(cx + 626, ty, 54, 24, "Prop", false, false, mypc.show_props);
+    // Compact action toolbar
+    int ty = cy + 72;
+    ui_box(px, ty, 108, 24, mypc.new_name, mypc.focus_field == 2);
+    ui_btn(px + 112, ty, 52, 24, "+File", true);
+    ui_btn(px + 168, ty, 48, 24, "+Dir");
+    ui_btn(px + 220, ty, 44, 24, "Copy");
+    ui_btn(px + 268, ty, 38, 24, "Cut");
+    ui_btn(px + 310, ty, 50, 24, "Paste");
+    ui_btn(px + 364, ty, 40, 24, "Ren");
+    ui_btn(px + 408, ty, 40, 24, "Del", false, true);
+    ui_btn(px + 452, ty, 48, 24, mypc.sort_by_size ? "Size" : "Name");
+    ui_btn(px + 504, ty, 48, 24, "Prop", false, false, mypc.show_props);
 
-    // Column headers
-    int ly = cy + 110;
-    gfx_fill_rect(cx + 8, ly, cw - 16, 22, t.surface_alt);
-    gfx_draw_text(cx + 34, ly + 3, "NAME", t.text_muted);
-    gfx_draw_text(cx + cw - 200, ly + 3, "SIZE", t.text_muted);
-    gfx_draw_text(cx + cw - 120, ly + 3, "ACL", t.text_muted);
+    // Column headers + scroll buttons
+    int ly = cy + 102;
+    gfx_fill_rect(px, ly, pw - 12, 22, t.surface_alt);
+    gfx_draw_text(px + 26, ly + 3, "NAME", t.text_muted);
+    gfx_draw_text(px + pw - 178, ly + 3, "SIZE", t.text_muted);
+    gfx_draw_text(px + pw - 104, ly + 3, "ACL", t.text_muted);
 
     FsEntryView list[FS_MAX_FILES];
     int count = collect_dir_entries(list, FS_MAX_FILES);
-    int max_rows = (ch - 166) / 22;
+    int max_rows = (ch - 156) / 22;
+    if (max_rows < 1) max_rows = 1;
+    if (mypc.scroll > count - max_rows) mypc.scroll = count > max_rows ? count - max_rows : 0;
+    if (mypc.scroll < 0) mypc.scroll = 0;
+
     if (count == 0) {
-        gfx_draw_text(cx + 20, ly + 32, "(Empty folder - type a name above and click +File or +Dir)", t.text_muted);
+        gfx_draw_text(px + 12, ly + 32, "(Empty folder - enter name above and click +File/+Dir)", t.text_muted);
     }
-    for (int i = 0; i < count && i < max_rows; i++) {
-        int ry = ly + 24 + i * 22;
+    for (int r = 0; r < max_rows && mypc.scroll + r < count; r++) {
+        int i = mypc.scroll + r;
+        int ry = ly + 24 + r * 22;
         bool sel = (i == mypc.selected);
-        if (sel) gfx_fill_rect(cx + 8, ry, cw - 16, 21, t.accent);
-        gfx_draw_icon(cx + 12, ry + 2, 16, list[i].f->is_dir ? IconId::Folder : IconId::File);
+        if (sel) gfx_fill_rect(px, ry, pw - 12, 21, t.accent);
+        IconId ic = list[i].f->is_dir ? IconId::Folder
+                  : (ends_with_ci(list[i].short_name, ".bmp") ? IconId::ImageViewer : IconId::File);
+        gfx_draw_icon(px + 4, ry + 2, 16, ic);
         uint32_t fg = sel ? 0xFFFFFFFF : t.text;
-        gfx_draw_text(cx + 34, ry + 3, list[i].short_name, fg, (cw - 240) / FONT_W);
+        gfx_draw_text(px + 26, ry + 3, list[i].short_name, fg, (pw - 220) / FONT_W);
 
         char sz[16]; int sp = 0;
         if (list[i].f->is_dir) ui_fmt_s(sz, sp, 16, "<DIR>");
         else { ui_fmt_u(sz, sp, 16, list[i].f->size); ui_fmt_s(sz, sp, 16, " B"); }
-        gfx_draw_text(cx + cw - 200, ry + 3, sz, fg);
+        gfx_draw_text(px + pw - 178, ry + 3, sz, fg);
 
         char acl[16]; int ap = 0;
         ui_fmt_s(acl, ap, 16, list[i].f->owner_uid == 0 ? "adm:" : "usr:");
         ui_fmt_u(acl, ap, 16, list[i].f->mode >> 4);
         ui_fmt_u(acl, ap, 16, list[i].f->mode & 0xF);
-        gfx_draw_text(cx + cw - 120, ry + 3, acl, fg);
+        gfx_draw_text(px + pw - 104, ry + 3, acl, fg);
     }
+    ui_scrollbar(px + pw - 10, ly + 24, max_rows * 22, mypc.scroll, max_rows, count);
 
     if (mypc.show_props && mypc.selected >= 0 && mypc.selected < count) {
         const File* sf = list[mypc.selected].f;
-        int px = cx + cw - 250, py = ly + 26;
-        gfx_round_rect(px, py, 238, 108, 4, t.surface, t.border_focus);
-        gfx_draw_text(px + 10, py + 8, "Properties", t.accent);
-        gfx_draw_text(px + 10, py + 28, list[mypc.selected].short_name, t.text, 26);
+        int bx = cx + cw - 246, by = ly + 26;
+        gfx_round_rect(bx, by, 232, 108, 4, t.surface, t.border_focus);
+        gfx_draw_text(bx + 10, by + 8, "Properties", t.accent);
+        gfx_draw_text(bx + 10, by + 28, list[mypc.selected].short_name, t.text, 25);
         char pbuf[48]; int bp = 0;
         ui_fmt_s(pbuf, bp, 48, "Owner UID: "); ui_fmt_u(pbuf, bp, 48, sf->owner_uid);
-        gfx_draw_text(px + 10, py + 48, pbuf, t.text_muted);
+        gfx_draw_text(bx + 10, by + 48, pbuf, t.text_muted);
         bp = 0; ui_fmt_s(pbuf, bp, 48, "Size: "); ui_fmt_u(pbuf, bp, 48, sf->size); ui_fmt_s(pbuf, bp, 48, " bytes");
-        gfx_draw_text(px + 10, py + 66, pbuf, t.text_muted);
-        gfx_draw_text(px + 10, py + 84, fs_can_write(sf) ? "Access: Read/Write" : "Access: Read-Only", t.text);
+        gfx_draw_text(bx + 10, by + 66, pbuf, t.text_muted);
+        gfx_draw_text(bx + 10, by + 84, fs_can_write(sf) ? "Access: Read/Write" : "Access: Read-Only", t.text);
     }
 
-    gfx_draw_text(cx + 10, cy + ch - 22, mypc.status, t.text_muted);
+    ui_btn(cx + cw - 68, cy + ch - 26, 26, 20, "^");
+    ui_btn(cx + cw - 38, cy + ch - 26, 26, 20, "v");
+    gfx_draw_text(px, cy + ch - 22, mypc.status, t.text_muted, (pw - 76) / FONT_W);
 }
 
 void click_mypc(int rx, int ry, int cw, int ch) {
-    (void)ch;
     mypc.focus_field = 0;
-    if (ui_in(rx, ry, 8, 46, 42, 24)) {
+    // Places sidebar
+    for (int i = 0; i < 5; i++) {
+        if (ui_in(rx, ry, 12, 68 + i * 28, 106, 24)) {
+            shell_copy(mypc.path, sizeof(mypc.path), mypc_places[i][1]);
+            mypc.selected = -1;
+            mypc.scroll = 0;
+            return;
+        }
+    }
+    if (ui_in(rx, ry, cw - 68, ch - 26, 26, 20)) { if (mypc.scroll > 0) mypc.scroll--; return; }
+    if (ui_in(rx, ry, cw - 38, ch - 26, 26, 20)) { mypc.scroll++; return; }
+
+    int px = 128, pw = cw - 136;
+    if (ui_in(rx, ry, px, 42, 38, 24)) {
         int len = static_cast<int>(strlen(mypc.path));
         int slash = -1;
         for (int i = len - 1; i >= 0; i--) if (mypc.path[i] == '/') { slash = i; break; }
         if (slash >= 0) mypc.path[slash] = '\0'; else mypc.path[0] = '\0';
-        mypc.selected = -1;
+        mypc.selected = -1; mypc.scroll = 0;
         return;
     }
-    if (ui_in(rx, ry, cw - 174, 46, 166, 24)) { mypc.focus_field = 1; return; }
-    int ty = 78;
-    if (ui_in(rx, ry, 8, ty, 130, 24)) { mypc.focus_field = 2; return; }
+    if (ui_in(rx, ry, px + pw - 146, 42, 146, 24)) { mypc.focus_field = 1; return; }
+    int ty = 72;
+    if (ui_in(rx, ry, px, ty, 108, 24)) { mypc.focus_field = 2; return; }
 
     FsEntryView list[FS_MAX_FILES];
     int count = collect_dir_entries(list, FS_MAX_FILES);
     const File* sel = (mypc.selected >= 0 && mypc.selected < count) ? list[mypc.selected].f : nullptr;
 
-    if (ui_in(rx, ry, 144, ty, 64, 24) && mypc.new_name[0]) {
+    if (ui_in(rx, ry, px + 112, ty, 52, 24) && mypc.new_name[0]) {
         char full[FS_MAX_NAME + 1]; mypc_join(mypc.new_name, full, sizeof(full));
         FsStatus st = fs_write(full, "", 0);
         shell_copy(mypc.status, sizeof(mypc.status), st == FsStatus::Ok ? "Created file" : fs_message(st));
         if (st != FsStatus::Ok) desktop_notify("My PC", fs_message(st));
         return;
     }
-    if (ui_in(rx, ry, 212, ty, 64, 24) && mypc.new_name[0]) {
+    if (ui_in(rx, ry, px + 168, ty, 48, 24) && mypc.new_name[0]) {
         char full[FS_MAX_NAME + 1]; mypc_join(mypc.new_name, full, sizeof(full));
         FsStatus st = fs_mkdir(full);
         shell_copy(mypc.status, sizeof(mypc.status), st == FsStatus::Ok ? "Created folder" : fs_message(st));
         return;
     }
-    if (ui_in(rx, ry, 280, ty, 52, 24) && sel && !sel->is_dir) {
+    if (ui_in(rx, ry, px + 220, ty, 44, 24) && sel && !sel->is_dir) {
         shell_copy(mypc.clip_src, sizeof(mypc.clip_src), sel->name);
         mypc.clip_cut = false;
         shell_copy(mypc.status, sizeof(mypc.status), "Copied to clipboard");
         return;
     }
-    if (ui_in(rx, ry, 336, ty, 44, 24) && sel && !sel->is_dir) {
+    if (ui_in(rx, ry, px + 268, ty, 38, 24) && sel && !sel->is_dir) {
         shell_copy(mypc.clip_src, sizeof(mypc.clip_src), sel->name);
         mypc.clip_cut = true;
         shell_copy(mypc.status, sizeof(mypc.status), "Cut to clipboard");
         return;
     }
-    if (ui_in(rx, ry, 384, ty, 56, 24) && mypc.clip_src[0]) {
+    if (ui_in(rx, ry, px + 310, ty, 50, 24) && mypc.clip_src[0]) {
         const char* base = mypc.clip_src;
         for (const char* p = mypc.clip_src; *p; p++) if (*p == '/') base = p + 1;
         char dst[FS_MAX_NAME + 1]; mypc_join(mypc.new_name[0] ? mypc.new_name : base, dst, sizeof(dst));
@@ -214,30 +269,37 @@ void click_mypc(int rx, int ry, int cw, int ch) {
         shell_copy(mypc.status, sizeof(mypc.status), st == FsStatus::Ok ? "Pasted" : fs_message(st));
         return;
     }
-    if (ui_in(rx, ry, 444, ty, 56, 24) && sel && mypc.new_name[0]) {
+    if (ui_in(rx, ry, px + 364, ty, 40, 24) && sel && mypc.new_name[0]) {
         char dst[FS_MAX_NAME + 1]; mypc_join(mypc.new_name, dst, sizeof(dst));
         FsStatus st = fs_rename(sel->name, dst);
         shell_copy(mypc.status, sizeof(mypc.status), st == FsStatus::Ok ? "Renamed" : fs_message(st));
         return;
     }
-    if (ui_in(rx, ry, 504, ty, 56, 24) && sel) {
+    if (ui_in(rx, ry, px + 408, ty, 40, 24) && sel) {
         FsStatus st = sel->is_dir ? fs_rmdir(sel->name) : fs_remove(sel->name);
         shell_copy(mypc.status, sizeof(mypc.status), st == FsStatus::Ok ? "Deleted" : fs_message(st));
         if (st != FsStatus::Ok) desktop_notify("Permission / FS", fs_message(st));
         mypc.selected = -1;
         return;
     }
-    if (ui_in(rx, ry, 564, ty, 58, 24)) { mypc.sort_by_size = !mypc.sort_by_size; return; }
-    if (ui_in(rx, ry, 626, ty, 54, 24)) { mypc.show_props = !mypc.show_props; return; }
+    if (ui_in(rx, ry, px + 452, ty, 48, 24)) { mypc.sort_by_size = !mypc.sort_by_size; return; }
+    if (ui_in(rx, ry, px + 504, ty, 48, 24)) { mypc.show_props = !mypc.show_props; return; }
 
-    int ly = 110 + 24;
-    if (ry >= ly) {
-        int idx = (ry - ly) / 22;
+    int ly = 102 + 24;
+    if (ry >= ly && rx >= px) {
+        int idx = mypc.scroll + (ry - ly) / 22;
         if (idx >= 0 && idx < count) {
             if (idx == mypc.selected) {
                 if (list[idx].f->is_dir) {
                     shell_copy(mypc.path, sizeof(mypc.path), list[idx].f->name);
-                    mypc.selected = -1;
+                    mypc.selected = -1; mypc.scroll = 0;
+                } else if (ends_with_ci(list[idx].short_name, ".bmp")) {
+                    desktop_open_image_file(list[idx].f->name);
+                } else if (ends_with_ci(list[idx].short_name, ".elf")) {
+                    int tid = -1;
+                    ElfStatus st = elf_exec(list[idx].f->name, &tid);
+                    shell_copy(mypc.status, sizeof(mypc.status), st == ElfStatus::Ok ? "Executed ELF" : elf_message(st));
+                    desktop_notify("My PC (ELF)", mypc.status);
                 } else {
                     desktop_open_editor_file(list[idx].f->name);
                 }
@@ -255,14 +317,17 @@ void key_mypc(int key) {
 }
 
 // ============================================================================
-// 2. TERMINAL (Native GUI Shell)
+// 2. TERMINAL (Ubuntu / Windows-style Shell with Quick Chips, Tab & Scroll)
 // ============================================================================
-constexpr int TERM_LINES = 24;
+constexpr int TERM_LINES = 48;
 constexpr int TERM_COLS = 84;
+const char* const term_chips[7] = {"ls", "mem", "ps", "net", "dmesg", "sectest", "help"};
+
 struct TermState {
     char lines[TERM_LINES][TERM_COLS];
     int count;
     int col;
+    int scroll;
     char input[SHELL_LINE_SIZE];
     char history[8][SHELL_LINE_SIZE];
     int hist_count, hist_sel;
@@ -290,12 +355,19 @@ void term_sink(char c) {
 
 void term_exec_cmd(const char* cmd) {
     if (!cmd || !*cmd) return;
-    term_sink('t'); term_sink('r'); term_sink('i'); term_sink('o'); term_sink('s'); term_sink('>'); term_sink(' ');
+    const char* u = auth_username();
+    for (int i = 0; u[i]; i++) term_sink(u[i]);
+    const char* pfx = "@trios:/";
+    for (int i = 0; pfx[i]; i++) term_sink(pfx[i]);
+    const char* cwd = fs_cwd();
+    for (int i = 0; cwd[i]; i++) term_sink(cwd[i]);
+    term_sink('$'); term_sink(' ');
     for (int i = 0; cmd[i]; i++) term_sink(cmd[i]);
     term_sink('\n');
     shell_copy(term.history[term.hist_count % 8], SHELL_LINE_SIZE, cmd);
     term.hist_count++;
     term.hist_sel = term.hist_count;
+    term.scroll = 0;
 
     if (strcmp(cmd, "clear") == 0) {
         term.count = 0; term.col = 0;
@@ -306,35 +378,84 @@ void term_exec_cmd(const char* cmd) {
     console_set_sink(nullptr);
 }
 
+void term_tab_complete() {
+    int len = static_cast<int>(strlen(term.input));
+    if (len == 0) return;
+    for (int i = 0; i < len; i++) if (term.input[i] == ' ') return;
+    int gcnt = 0;
+    const CommandGroup* const* grps = shell_groups(&gcnt);
+    for (int g = 0; g < gcnt; g++) {
+        for (int c = 0; c < grps[g]->count; c++) {
+            const char* name = grps[g]->commands[c].name;
+            if (memcmp(name, term.input, static_cast<size_t>(len)) == 0) {
+                shell_copy(term.input, sizeof(term.input), name);
+                int nl = static_cast<int>(strlen(term.input));
+                if (nl < SHELL_LINE_SIZE - 2) { term.input[nl] = ' '; term.input[nl + 1] = '\0'; }
+                return;
+            }
+        }
+    }
+}
+
 void draw_terminal(int cx, int cy, int cw, int ch) {
     const Theme& t = gfx_theme();
-    gfx_fill_rect(cx + 6, cy + 6, cw - 12, ch - 44, 0xFF090D16);
-    gfx_stroke_rect(cx + 6, cy + 6, cw - 12, ch - 44, t.border);
-    int max_vis = (ch - 56) / 16;
-    int first = term.count > max_vis ? term.count - max_vis : 0;
-    for (int i = first; i < term.count; i++) {
-        gfx_draw_text(cx + 12, cy + 12 + (i - first) * 16,
-                      term.lines[i % TERM_LINES], 0xFFE2E8F0, (cw - 24) / FONT_W);
+    for (int i = 0; i < 7; i++) {
+        ui_btn(cx + 6 + i * 72, cy + 6, 68, 22, term_chips[i]);
     }
-    char prompt_line[140]; int p = 0;
-    ui_fmt_s(prompt_line, p, 140, "trios> ");
-    ui_fmt_s(prompt_line, p, 140, term.input);
+    ui_btn(cx + cw - 60, cy + 6, 26, 22, "^");
+    ui_btn(cx + cw - 32, cy + 6, 26, 22, "v");
+
+    int box_y = cy + 32, box_h = ch - 70;
+    gfx_fill_rect(cx + 6, box_y, cw - 22, box_h, 0xFF0B101B);
+    gfx_stroke_rect(cx + 6, box_y, cw - 22, box_h, t.border);
+
+    int max_vis = (box_h - 10) / 16;
+    int total = term.count < TERM_LINES ? term.count : TERM_LINES;
+    int max_scroll = total > max_vis ? total - max_vis : 0;
+    if (term.scroll > max_scroll) term.scroll = max_scroll;
+    int first = total - max_vis - term.scroll;
+    if (first < 0) first = 0;
+    int start_abs = term.count > TERM_LINES ? term.count - TERM_LINES : 0;
+    for (int r = 0; r < max_vis && first + r < total; r++) {
+        const char* ln = term.lines[(start_abs + first + r) % TERM_LINES];
+        bool is_prompt = (ln[0] && ui_contains_ci(ln, "@trios:/"));
+        gfx_draw_text(cx + 12, box_y + 6 + r * 16, ln,
+                      is_prompt ? 0xFF38BDF8 : 0xFFE2E8F0, (cw - 36) / FONT_W);
+    }
+    ui_scrollbar(cx + cw - 14, box_y, box_h, max_scroll - term.scroll, max_vis, total);
+
+    char prompt_line[160]; int p = 0;
+    ui_fmt_s(prompt_line, p, 160, auth_username());
+    ui_fmt_s(prompt_line, p, 160, "@trios:/");
+    ui_fmt_s(prompt_line, p, 160, fs_cwd());
+    ui_fmt_s(prompt_line, p, 160, "$ ");
+    ui_fmt_s(prompt_line, p, 160, term.input);
     ui_box(cx + 6, cy + ch - 32, cw - 134, 26, prompt_line, true);
     ui_btn(cx + cw - 122, cy + ch - 32, 56, 26, "Run", true);
     ui_btn(cx + cw - 62, cy + ch - 32, 56, 26, "Clear");
 }
 
 void click_terminal(int rx, int ry, int cw, int ch) {
+    for (int i = 0; i < 7; i++) {
+        if (ui_in(rx, ry, 6 + i * 72, 6, 68, 22)) {
+            term_exec_cmd(term_chips[i]);
+            return;
+        }
+    }
+    if (ui_in(rx, ry, cw - 60, 6, 26, 22)) { term.scroll += 3; return; }
+    if (ui_in(rx, ry, cw - 32, 6, 26, 22)) { term.scroll = term.scroll > 3 ? term.scroll - 3 : 0; return; }
     if (ui_in(rx, ry, cw - 122, ch - 32, 56, 26)) {
         term_exec_cmd(term.input);
         term.input[0] = '\0';
     } else if (ui_in(rx, ry, cw - 62, ch - 32, 56, 26)) {
-        term.count = 0; term.col = 0;
+        term.count = 0; term.col = 0; term.scroll = 0;
     }
 }
 
 void key_terminal(int key) {
-    if (key == '\n') {
+    if (key == '\t') {
+        term_tab_complete();
+    } else if (key == '\n') {
         term_exec_cmd(term.input);
         term.input[0] = '\0';
     } else if (key == KEY_UP && term.hist_sel > 0 && term.hist_count - term.hist_sel < 8) {
@@ -359,6 +480,7 @@ struct BrowserTab {
     char status[80];
     char hist[6][96];
     int hist_len, hist_pos;
+    int scroll_row;
 };
 
 struct BrowserState {
@@ -374,7 +496,13 @@ void browser_load(BrowserTab& tab, const char* raw, bool push_hist) {
     char target[96];
     shell_copy(target, sizeof(target), raw);
     if (!target[0]) return;
-    // Detect search query (no '.' and no '://') -> query DuckDuckGo lite/Bing HTTP path notice.
+    tab.scroll_row = 0;
+    if (strcmp(target, "about:home") == 0) {
+        shell_copy(tab.url, sizeof(tab.url), "about:home");
+        shell_copy(br.url_edit, sizeof(br.url_edit), "about:home");
+        shell_copy(tab.status, sizeof(tab.status), "Local Start Page");
+        return;
+    }
     bool has_dot = false, has_proto = (memcmp(target, "http://", 7) == 0 || memcmp(target, "https://", 8) == 0);
     for (int i = 0; target[i]; i++) if (target[i] == '.') has_dot = true;
     if (!has_proto && !has_dot) {
@@ -407,13 +535,12 @@ void browser_load(BrowserTab& tab, const char* raw, bool push_hist) {
         ui_fmt_s(tab.body, bp, sizeof(tab.body), target);
         ui_fmt_s(tab.body, bp, sizeof(tab.body), "\nReason: ");
         ui_fmt_s(tab.body, bp, sizeof(tab.body), net_http_message(st));
-        ui_fmt_s(tab.body, bp, sizeof(tab.body), "\n\nTip: Try an http:// host (e.g. http://example.com or http://10.0.2.2) with QEMU e1000 networking.");
+        ui_fmt_s(tab.body, bp, sizeof(tab.body), "\n\nTip: Try http://example.com or http://info.cern.ch over QEMU e1000 SLIRP.");
     }
 }
 
 void draw_browser(int cx, int cy, int cw, int ch) {
     const Theme& t = gfx_theme();
-    // Tab strip
     int tx = cx + 8;
     for (int i = 0; i < 4; i++) {
         if (!br.tabs[i].used) continue;
@@ -423,9 +550,9 @@ void draw_browser(int cx, int cy, int cw, int ch) {
         tx += 80;
     }
     ui_btn(tx, cy + 6, 28, 24, "+");
+    ui_btn(cx + cw - 110, cy + 6, 70, 24, "Home");
     ui_btn(cx + cw - 36, cy + 6, 28, 24, "x", false, true);
 
-    // Nav bar
     int ny = cy + 36;
     ui_btn(cx + 8, ny, 34, 24, "<");
     ui_btn(cx + 46, ny, 34, 24, ">");
@@ -437,40 +564,68 @@ void draw_browser(int cx, int cy, int cw, int ch) {
     ui_btn(cx + cw - 62, ny, 54, 24, "Hist", false, false, br.show_history);
 
     BrowserTab& tab = br.tabs[br.active];
-    // Content area
-    gfx_round_rect(cx + 8, cy + 68, cw - 16, ch - 100, 3, t.surface_alt, t.border);
-    const char* src = tab.body;
-    if (br.show_history) {
-        const File* hf = fs_find("browser_hist.txt");
-        src = (hf && hf->data) ? hf->data : "(No browsing history yet)";
-    } else if (br.show_bookmarks) {
-        const File* bf = fs_find("bookmarks.txt");
-        src = (bf && bf->data) ? bf->data : "(No bookmarks yet - click BM to save current URL)";
-    }
-
-    int row = 0, col = 0;
-    int max_cols = (cw - 32) / FONT_W;
-    int max_rows = (ch - 114) / 16;
-    char line[96];
-    for (int i = 0; src[i] && row < max_rows; i++) {
-        char c = src[i];
-        if (c == '\r') continue;
-        if (c == '\n' || col >= max_cols || col >= 94) {
-            line[col] = '\0';
-            gfx_draw_text(cx + 16, cy + 76 + row * 16, line, t.text);
-            row++; col = 0;
-            if (c == '\n') continue;
+    gfx_round_rect(cx + 8, cy + 68, cw - 24, ch - 100, 3, t.surface_alt, t.border);
+    if (!br.show_history && !br.show_bookmarks && strcmp(tab.url, "about:home") == 0) {
+        gfx_draw_text_2x(cx + 24, cy + 88, "TriOS Web Browser", t.accent);
+        gfx_draw_text(cx + 24, cy + 128, "Real IPv4 + DNS + TCP HTTP/1.x client over Intel e1000", t.text);
+        NetStats ns = net_stats();
+        char ninfo[72]; int np = 0;
+        ui_fmt_s(ninfo, np, 72, "NIC: "); ui_fmt_s(ninfo, np, 72, ns.link_up ? "Online" : "Offline");
+        ui_fmt_s(ninfo, np, 72, "   IP: ");
+        char ip[16]; net_format_ipv4(ns.ip, ip, sizeof(ip));
+        ui_fmt_s(ninfo, np, 72, ip);
+        gfx_draw_text(cx + 24, cy + 152, ninfo, t.text_muted);
+        gfx_draw_text(cx + 24, cy + 188, "Quick Links:", t.text);
+        ui_btn(cx + 24, cy + 210, 170, 28, "example.com", true);
+        ui_btn(cx + 202, cy + 210, 170, 28, "info.cern.ch");
+        ui_btn(cx + 380, cy + 210, 170, 28, "10.0.2.2 (Host)");
+        gfx_draw_text(cx + 24, cy + 258, "Security Note: HTTPS/TLS requires mbedTLS + CSPRNG (plaintext HTTP active).", t.warning);
+    } else {
+        const char* src = tab.body;
+        if (br.show_history) {
+            const File* hf = fs_find("browser_hist.txt");
+            src = (hf && hf->data) ? hf->data : "(No browsing history yet)";
+        } else if (br.show_bookmarks) {
+            const File* bf = fs_find("bookmarks.txt");
+            src = (bf && bf->data) ? bf->data : "(No bookmarks yet - click BM to save current URL)";
         }
-        if (c >= ' ' && c < 0x7F) line[col++] = c;
-    }
-    if (col > 0 && row < max_rows) {
-        line[col] = '\0';
-        gfx_draw_text(cx + 16, cy + 76 + row * 16, line, t.text);
+        int max_cols = (cw - 44) / FONT_W;
+        int max_rows = (ch - 114) / 16;
+        int row = 0, col = 0, drawn = 0;
+        char line[96];
+        for (int i = 0; src[i]; i++) {
+            char c = src[i];
+            if (c == '\r') continue;
+            if (c == '\n' || col >= max_cols || col >= 94) {
+                line[col] = '\0';
+                if (row >= tab.scroll_row && drawn < max_rows) {
+                    gfx_draw_text(cx + 16, cy + 76 + drawn * 16, line, t.text);
+                    drawn++;
+                }
+                row++; col = 0;
+                if (c == '\n') continue;
+            }
+            if (c >= ' ' && c < 0x7F) line[col++] = c;
+        }
+        if (col > 0) {
+            line[col] = '\0';
+            if (row >= tab.scroll_row && drawn < max_rows) {
+                gfx_draw_text(cx + 16, cy + 76 + drawn * 16, line, t.text);
+            }
+            row++;
+        }
+        ui_scrollbar(cx + cw - 14, cy + 68, ch - 100, tab.scroll_row, max_rows, row);
     }
 
     ui_btn(cx + 8, cy + ch - 26, 86, 20, "Bookmarks", false, false, br.show_bookmarks);
     ui_btn(cx + 98, cy + ch - 26, 94, 20, "Clear Data");
-    gfx_draw_text(cx + 202, cy + ch - 24, tab.status, t.text_muted, (cw - 210) / FONT_W);
+    ui_btn(cx + cw - 62, cy + ch - 26, 24, 20, "^");
+    ui_btn(cx + cw - 34, cy + ch - 26, 24, 20, "v");
+    bool is_https = (memcmp(tab.url, "https://", 8) == 0);
+    bool is_local = (strcmp(tab.url, "about:home") == 0);
+    gfx_draw_text(cx + 202, cy + ch - 24, is_local ? "[LOCAL]" : (is_https ? "[HTTPS N/A]" : "[HTTP]"),
+                  is_local ? t.success : (is_https ? t.danger : t.warning));
+    gfx_draw_text(cx + 292, cy + ch - 24, tab.status, t.text_muted, (cw - 364) / FONT_W);
 }
 
 void click_browser(int rx, int ry, int cw, int ch) {
@@ -489,13 +644,17 @@ void click_browser(int rx, int ry, int cw, int ch) {
         for (int i = 0; i < 4; i++) {
             if (!br.tabs[i].used) {
                 br.tabs[i] = {}; br.tabs[i].used = true;
-                shell_copy(br.tabs[i].url, 96, "http://example.com");
-                shell_copy(br.tabs[i].status, 80, "New tab ready");
                 br.active = i;
-                shell_copy(br.url_edit, sizeof(br.url_edit), br.tabs[i].url);
+                browser_load(br.tabs[i], "about:home", false);
                 return;
             }
         }
+        return;
+    }
+    BrowserTab& tab = br.tabs[br.active];
+    if (ui_in(rx, ry, cw - 110, 6, 70, 24)) {
+        br.show_bookmarks = br.show_history = false;
+        browser_load(tab, "about:home", false);
         return;
     }
     if (ui_in(rx, ry, cw - 36, 6, 28, 24)) {
@@ -509,7 +668,6 @@ void click_browser(int rx, int ry, int cw, int ch) {
         return;
     }
 
-    BrowserTab& tab = br.tabs[br.active];
     int ny = 36;
     if (ui_in(rx, ry, 8, ny, 34, 24) && tab.hist_pos > 0) {
         browser_load(tab, tab.hist[--tab.hist_pos], false); return;
@@ -538,27 +696,34 @@ void click_browser(int rx, int ry, int cw, int ch) {
         return;
     }
     if (ui_in(rx, ry, cw - 62, ny, 54, 24)) {
-        br.show_history = !br.show_history;
-        br.show_bookmarks = false;
-        return;
+        br.show_history = !br.show_history; br.show_bookmarks = false; tab.scroll_row = 0; return;
     }
+    if (!br.show_history && !br.show_bookmarks && strcmp(tab.url, "about:home") == 0) {
+        if (ui_in(rx, ry, 24, 210, 170, 28)) { browser_load(tab, "http://example.com", true); return; }
+        if (ui_in(rx, ry, 202, 210, 170, 28)) { browser_load(tab, "http://info.cern.ch", true); return; }
+        if (ui_in(rx, ry, 380, 210, 170, 28)) { browser_load(tab, "http://10.0.2.2", true); return; }
+    }
+    if (ui_in(rx, ry, cw - 62, ch - 26, 24, 20)) { if (tab.scroll_row > 0) tab.scroll_row -= 3; if (tab.scroll_row < 0) tab.scroll_row = 0; return; }
+    if (ui_in(rx, ry, cw - 34, ch - 26, 24, 20)) { tab.scroll_row += 3; return; }
     if (ui_in(rx, ry, 8, ch - 26, 86, 20)) {
-        br.show_bookmarks = !br.show_bookmarks;
-        br.show_history = false;
-        return;
+        br.show_bookmarks = !br.show_bookmarks; br.show_history = false; tab.scroll_row = 0; return;
     }
     if (ui_in(rx, ry, 98, ch - 26, 94, 20)) {
-        fs_remove("browser_hist.txt");
-        fs_remove("bookmarks.txt");
+        fs_remove("browser_hist.txt"); fs_remove("bookmarks.txt");
         shell_copy(tab.status, sizeof(tab.status), "Cleared history & bookmarks");
     }
 }
 
 void key_browser(int key) {
-    if (!br.url_focused) return;
+    BrowserTab& tab = br.tabs[br.active];
+    if (!br.url_focused) {
+        if (key == KEY_DOWN) tab.scroll_row += 2;
+        else if (key == KEY_UP && tab.scroll_row > 0) { tab.scroll_row -= 2; if (tab.scroll_row < 0) tab.scroll_row = 0; }
+        return;
+    }
     if (key == '\n') {
         br.show_bookmarks = br.show_history = false;
-        browser_load(br.tabs[br.active], br.url_edit, true);
+        browser_load(tab, br.url_edit, true);
     } else {
         ui_type_char(br.url_edit, sizeof(br.url_edit), key);
     }
@@ -737,10 +902,7 @@ void apps_init_state() {
     term_sink(' '); term_sink('T'); term_sink('e'); term_sink('r'); term_sink('m');
     term_sink('i'); term_sink('n'); term_sink('a'); term_sink('l'); term_sink('\n');
     br.tabs[0].used = true;
-    shell_copy(br.tabs[0].url, 96, "http://example.com");
-    shell_copy(br.url_edit, sizeof(br.url_edit), "http://example.com");
-    shell_copy(br.tabs[0].status, 80, "Ready - enter http:// URL or search query and click Go");
-    shell_copy(br.tabs[0].body, 1024, "TriOS Browser\n\n- Enter any http:// URL or search query above and press Enter/Go.\n- Uses real e1000 + ARP + IPv4 + DNS + TCP.\n- Note: HTTPS/TLS is not yet integrated; plain HTTP works over QEMU SLIRP.");
+    browser_load(br.tabs[0], "about:home", false);
     editor_open_path("welcome.txt");
     shell_copy(calc.display, 32, "0");
     sys_apps_init();

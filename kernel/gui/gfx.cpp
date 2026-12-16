@@ -5,7 +5,7 @@
 const uint8_t* font_glyph8x8(char c);
 
 namespace {
-const Theme dark_theme = {
+Theme dark_theme = {
     true,
     0xFF0B1220, 0xFF172554,  // deep slate -> midnight indigo
     0xFF111827, 0xFF1E293B, 0xFF283548,
@@ -17,7 +17,7 @@ const Theme dark_theme = {
     0xFFEF4444, 0xFF22C55E, 0xFFF59E0B,
 };
 
-const Theme light_theme = {
+Theme light_theme = {
     false,
     0xFFDBEAFE, 0xFF93C5FD,
     0xFFF8FAFC, 0xFFE2E8F0, 0xFFCBD5E1,
@@ -42,7 +42,11 @@ inline uint32_t blend_pixel(uint32_t dst, uint32_t src, uint8_t a) {
 
 const Theme& gfx_theme() { return is_dark ? dark_theme : light_theme; }
 void gfx_set_dark(bool dark) { is_dark = dark; }
-void gfx_set_wallpaper(int preset) { wallpaper_preset = (preset >= 0 && preset <= 2) ? preset : 0; }
+void gfx_set_accent(uint32_t color) {
+    dark_theme.accent = color; dark_theme.border_focus = color;
+    light_theme.accent = color; light_theme.border_focus = color;
+}
+void gfx_set_wallpaper(int preset) { wallpaper_preset = (preset >= 0 && preset <= 3) ? preset : 0; }
 int gfx_wallpaper() { return wallpaper_preset; }
 
 void gfx_set_clip(int x, int y, int w, int h) {
@@ -134,6 +138,7 @@ void gfx_draw_wallpaper() {
     uint32_t c0 = 0xFF0B132B, c1 = 0xFF1C2541;
     if (wallpaper_preset == 1) { c0 = 0xFF0F2027; c1 = 0xFF2C5364; }
     else if (wallpaper_preset == 2) { c0 = 0xFF1E293B; c1 = 0xFF312E81; }
+    else if (wallpaper_preset == 3) { c0 = 0xFF2C001E; c1 = 0xFF772953; }  // Ubuntu aubergine
     if (!is_dark && wallpaper_preset == 0) { c0 = 0xFFBAE6FD; c1 = 0xFF60A5FA; }
 
     int r0 = (c0 >> 16) & 0xFF, g0 = (c0 >> 8) & 0xFF, b0 = c0 & 0xFF;
@@ -256,6 +261,17 @@ void gfx_draw_icon(int x, int y, int size, IconId id) {
             gfx_fill_rect(x + s / 2 - 2, y + 6, 4, s - 12, 0xFFFFFFFF);
             gfx_fill_rect(x + 6, y + s / 2 - 2, s - 12, 4, 0xFFFFFFFF);
             break;
+        case IconId::ImageViewer:
+            gfx_round_rect(x + 2, y + 3, s - 4, s - 6, 2, 0xFF0EA5E9, 0xFF0284C7);
+            gfx_fill_rect(x + s - 10, y + 6, 4, 4, 0xFFFDE047);
+            gfx_fill_rect(x + 5, y + s - 9, s / 2 - 3, 4, 0xFF10B981);
+            gfx_fill_rect(x + s / 2, y + s - 11, s / 2 - 5, 6, 0xFF059669);
+            break;
+        case IconId::Screenshot:
+            gfx_round_rect(x + 2, y + 5, s - 4, s - 8, 2, 0xFF475569, 0xFF334155);
+            gfx_fill_rect(x + s / 2 - 4, y + 2, 8, 3, 0xFF64748B);
+            gfx_round_rect(x + s / 2 - 4, y + s / 2 - 2, 8, 8, 2, 0xFF38BDF8, 0xFFFFFFFF);
+            break;
         case IconId::Lock:
             gfx_stroke_rect(x + s / 2 - 4, y + 2, 8, 6, t.text);
             gfx_round_rect(x + 3, y + 7, s - 6, s - 9, 2, 0xFFF59E0B, 0xFFD97706);
@@ -265,8 +281,10 @@ void gfx_draw_icon(int x, int y, int size, IconId id) {
             gfx_fill_rect(x + 10, y + 10, 4, 2, t.text);
             break;
         case IconId::Bell:
-            gfx_round_rect(x + 4, y + 2, s - 8, s - 6, 2, t.text, 0);
-            gfx_fill_rect(x + 2, y + s - 5, s - 4, 2, t.text);
+            gfx_fill_rect(x + s / 2 - 2, y + 2, 4, 2, t.text);
+            gfx_round_rect(x + 4, y + 4, s - 8, s - 9, 2, t.text, 0);
+            gfx_fill_rect(x + 2, y + s - 6, s - 4, 2, t.text);
+            gfx_fill_rect(x + s / 2 - 1, y + s - 3, 2, 2, t.accent);
             break;
         case IconId::Net:
             gfx_fill_rect(x + 2, y + s - 5, 3, 3, t.accent);
@@ -282,10 +300,12 @@ void gfx_draw_icon(int x, int y, int size, IconId id) {
             gfx_stroke_rect(x + 3, y + 3, s - 6, s - 6, t.danger);
             gfx_fill_rect(x + s / 2 - 1, y + 1, 2, 7, t.danger);
             break;
-        case IconId::User:
-            gfx_round_rect(x + s / 2 - 3, y + 2, 6, 6, 2, t.accent, 0);
-            gfx_round_rect(x + 3, y + 9, s - 6, s - 11, 2, t.accent, 0);
+        case IconId::User: {
+            int hs = s / 3;
+            gfx_round_rect(x + (s - hs) / 2, y + 2, hs, hs, 3, t.accent, 0);
+            gfx_round_rect(x + 3, y + hs + 4, s - 6, s - hs - 6, 3, t.accent, 0);
             break;
+        }
     }
 }
 

@@ -154,3 +154,46 @@ bool ct_equal(const uint8_t* a, const uint8_t* b, size_t len) {
     for (size_t i = 0; i < len; i++) diff |= a[i] ^ b[i];
     return diff == 0;
 }
+
+namespace {
+uint8_t rng_pool[32] = {
+    0x54, 0x72, 0x69, 0x4F, 0x53, 0x2D, 0x45, 0x6E,
+    0x74, 0x72, 0x6F, 0x70, 0x79, 0x2D, 0x50, 0x30,
+};
+uint32_t rng_counter = 1;
+
+uint32_t read_tsc_low() {
+    uint32_t lo, hi;
+    asm volatile("rdtsc" : "=a"(lo), "=d"(hi));
+    return lo ^ hi;
+}
+}  // namespace
+
+void csprng_seed(uint32_t entropy) {
+    uint8_t msg[44];
+    memcpy(msg, rng_pool, 32);
+    uint32_t t = read_tsc_low() ^ entropy;
+    uint32_t c = rng_counter++;
+    memcpy(msg + 32, &t, 4);
+    memcpy(msg + 36, &entropy, 4);
+    memcpy(msg + 40, &c, 4);
+    sha256(msg, sizeof(msg), rng_pool);
+}
+
+void csprng_bytes(uint8_t* out, size_t len) {
+    if (!out || len == 0) return;
+    size_t pos = 0;
+    while (pos < len) {
+        csprng_seed(read_tsc_low());
+        uint8_t blk[32];
+        uint32_t c = rng_counter++;
+        uint8_t msg[36];
+        memcpy(msg, rng_pool, 32);
+        memcpy(msg + 32, &c, 4);
+        sha256(msg, sizeof(msg), blk);
+        size_t chunk = len - pos;
+        if (chunk > 32) chunk = 32;
+        memcpy(out + pos, blk, chunk);
+        pos += chunk;
+    }
+}

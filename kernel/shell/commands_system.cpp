@@ -133,6 +133,15 @@ void cmd_sectest(const Args&) {
         return;
     }
 
+    // 1b. Entropy CSPRNG produces non-repeating non-zero bytes
+    uint8_t r1[16], r2[16];
+    csprng_bytes(r1, sizeof(r1));
+    csprng_bytes(r2, sizeof(r2));
+    if (ct_equal(r1, r2, sizeof(r1))) {
+        kprintf("sectest FAIL: csprng repeated\n");
+        return;
+    }
+
     // 2. Admin login, lock/unlock, and owner ACL read access
     uint32_t wait_s = 0;
     if (auth_login("admin", "trios", &wait_s) != LoginResult::Ok || !auth_is_admin()) {

@@ -20,12 +20,13 @@ struct Theme {
 enum class IconId {
     Folder, File, MyPC, Terminal, Browser, Settings,
     TaskMgr, Security, AppMgr, Editor, Calc, Recovery,
-    Lock, Search, Bell, Net, Audio, Power, User
+    ImageViewer, Screenshot, Lock, Search, Bell, Net, Audio, Power, User
 };
 
 const Theme& gfx_theme();
 void gfx_set_dark(bool dark);
-void gfx_set_wallpaper(int preset);  // 0..2
+void gfx_set_accent(uint32_t color);
+void gfx_set_wallpaper(int preset);  // 0..3
 int gfx_wallpaper();
 
 void gfx_put_pixel(int x, int y, uint32_t color);

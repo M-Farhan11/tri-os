@@ -4,6 +4,11 @@
 #include "asmlib.h"
 #include "gfx.h"
 
+inline int ui_cursor_x = -1;
+inline int ui_cursor_y = -1;
+
+inline void ui_set_cursor(int x, int y) { ui_cursor_x = x; ui_cursor_y = y; }
+
 inline bool ui_in(int px, int py, int x, int y, int w, int h) {
     return px >= x && px < x + w && py >= y && py < y + h;
 }
@@ -11,14 +16,26 @@ inline bool ui_in(int px, int py, int x, int y, int w, int h) {
 inline void ui_btn(int x, int y, int w, int h, const char* label,
                    bool primary = false, bool danger = false, bool active = false) {
     const Theme& t = gfx_theme();
-    uint32_t bg = primary ? t.accent : (danger ? t.danger : (active ? t.surface_hover : t.surface_alt));
+    bool hov = ui_in(ui_cursor_x, ui_cursor_y, x, y, w, h);
+    uint32_t bg = primary ? t.accent : (danger ? t.danger : ((active || hov) ? t.surface_hover : t.surface_alt));
     uint32_t fg = (primary || danger) ? 0xFFFFFFFF : t.text;
-    uint32_t bd = (primary || danger) ? bg : (active ? t.border_focus : t.border);
+    uint32_t bd = (primary || danger) ? (hov ? t.text : bg) : ((active || hov) ? t.border_focus : t.border);
     gfx_round_rect(x, y, w, h, 3, bg, bd);
     int tw = gfx_text_width(label);
     int tx = x + (w - tw) / 2;
     if (tx < x + 4) tx = x + 4;
     gfx_draw_text(tx, y + (h - FONT_H) / 2, label, fg, (w - 8) / FONT_W);
+}
+
+inline void ui_scrollbar(int x, int y, int h, int offset, int visible, int total) {
+    if (total <= visible || h < 20 || visible <= 0) return;
+    const Theme& t = gfx_theme();
+    gfx_round_rect(x, y, 8, h, 2, t.surface_alt, t.border);
+    int th = (h * visible) / total;
+    if (th < 14) th = 14;
+    int max_off = total - visible;
+    int ty = y + ((h - th) * (offset > max_off ? max_off : offset)) / max_off;
+    gfx_round_rect(x + 1, ty + 1, 6, th - 2, 2, t.accent, 0);
 }
 
 inline void ui_box(int x, int y, int w, int h, const char* text, bool focused, bool masked = false) {
