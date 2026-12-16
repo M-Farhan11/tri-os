@@ -6,6 +6,7 @@
 #include "asmlib.h"
 #include "ata.h"
 #include "auth.h"
+#include "cpu.h"
 #include "heap.h"
 #include "keyboard.h"
 #include "kstat.h"
@@ -483,6 +484,16 @@ bool diag_query(const char* topic, char* out, int cap) {
         return false;
     }
     return true;
+}
+
+// Shell commands need one real CPU sample. In the CLI nothing samples, so take two a second apart,
+// halting in between (HLT counts as idle). The desktop samples continuously, so it never waits.
+void diag_prime() {
+    if (dg.filled) return;
+    diag_sample();
+    uint32_t start = timer_ticks();
+    while (timer_ticks() - start < INTERVALS[dg.interval_idx] + 2) kstat_idle_wait(cpu_wait);
+    diag_sample();
 }
 
 void diag_load(int* cpu_pct, int* mem_pct) {

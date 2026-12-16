@@ -121,6 +121,31 @@ void cmd_ping(const Args& args) {
 
 void cmd_desktop(const Args&) { desktop_run(); }
 
+// top / sysinfo / win: the same one-line answers Alex speaks (diag_query), printed.
+void print_queries(const char* const* topics, int n) {
+    diag_prime();
+    for (int i = 0; i < n; i++) {
+        char out[200];
+        if (diag_query(topics[i], out, sizeof(out))) kprintf("%-9s %s\n", topics[i], out);
+    }
+}
+
+void cmd_top(const Args&) {
+    static const char* const topics[] = {"cpu", "mem", "tasks"};
+    print_queries(topics, 3);
+}
+
+void cmd_sysinfo(const Args&) {
+    static const char* const topics[] = {"time", "uptime", "cpu", "mem", "disk", "net", "security"};
+    print_queries(topics, 7);
+}
+
+void cmd_win(const Args&) {
+    char out[200];
+    diag_query("windows", out, sizeof(out));
+    kprintf("%s\n", out);
+}
+
 void cmd_sectest(const Args&) {
     // 1. NIST FIPS 180-4 SHA-256("abc") test vector
     uint8_t digest[32];
@@ -281,6 +306,9 @@ const Command commands[] = {
     {"net", "net", "Show network adapter status and IP configuration", 0, cmd_net},
     {"ping", "ping <ip|host>", "Send an ICMP echo request", 1, cmd_ping},
     {"desktop", "desktop", "Start the graphical desktop environment", 0, cmd_desktop},
+    {"top", "top", "CPU, memory and per-task CPU use", 0, cmd_top},
+    {"sysinfo", "sysinfo", "One-screen system summary", 0, cmd_sysinfo},
+    {"win", "win", "List desktop windows", 0, cmd_win},
     {"diag", "diag", "System diagnostics report from live kernel counters", 0, cmd_diag},
     {"fw", "fw [list|on|off|events|add|del]", "Firewall rules and network events", 0, cmd_fw},
     {"integrity", "integrity", "Verify bootloader and kernel against the build manifest", 0, cmd_integrity},
