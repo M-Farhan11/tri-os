@@ -12,11 +12,14 @@ Providers: Groq (primary, fastest) -> Gemini (fallback) -> local rules (offline)
 """
 import argparse
 import base64
+import html
 import http.client
 import io
+import ipaddress
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
 import threading
@@ -36,8 +39,8 @@ STT_TIMEOUT = 15.0  # audio uploads take longer than text prompts
 APPS = ["mypc", "terminal", "browser", "settings", "taskmgr", "security", "appmgr", "editor",
         "calc", "recovery", "viewer", "alex", "diag"]
 APP_TABS = {
-    "settings": ["display", "sound", "keyboard", "mouse", "network", "accounts", "date & time", "storage",
-                 "privacy", "security", "about"],
+    "settings": ["home", "display", "sound", "keyboard", "mouse", "network", "accounts", "date & time",
+                 "storage", "privacy", "security", "about"],
     "diag": ["overview", "processes", "hardware", "storage", "network", "kernel", "security", "report"],
     "security": ["overview", "integrity", "firewall", "events", "accounts", "roadmap"],
 }
@@ -567,7 +570,75 @@ def find_wake(text):
     return text[m.end():].strip()
 
 
-# --------------------------------------------------------------------------- task queue + server
+# --------------------------------------------------------------------------- browser TLS gateway + task queue
+def _is_public_host(host):
+    if not host:
+        return False
+    try:
+        infos = socket.getaddrinfo(host, None)
+    except OSError:
+        return False
+    for _, _, _, _, sockaddr in infos:
+        ip = ipaddress.ip_address(sockaddr[0].split("%")[0])
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved:
+            return False
+    return True
+
+
+def fetch_web_page(raw_url):
+    """Fetch http/https web page for TriOS Browser over host TLS, returning plain readable text."""
+    parsed = urllib.parse.urlparse(raw_url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        return "STATUS=Bad URL (http/https only)\nBODY:\nInvalid URL."
+    if not _is_public_host(parsed.hostname):
+        return "STATUS=Blocked private host\nBODY:\nBlocked non-public IP/hostname."
+    req = urllib.request.Request(
+        raw_url,
+        headers={
+            "User-Agent": "Mozilla/5.0 (TriOS/3.0)",
+            "Accept": "text/html,text/plain,*/*",
+            "Accept-Encoding": "identity",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
+            final_url = resp.geturl()
+            status = f"{resp.status} {resp.reason or 'OK'}"
+            raw_bytes = resp.read(160 * 1024)
+    except Exception as e:
+        return f"STATUS={short_error(e)}\nBODY:\nUnable to load {raw_url}\nReason: {short_error(e)}"
+
+    raw = raw_bytes.decode("utf-8", errors="replace")
+    m_title = re.search(r"(?is)<title[^>]*>(.*?)</title>", raw)
+    title = html.unescape(re.sub(r"\s+", " ", m_title.group(1))).strip() if m_title else (parsed.hostname or "Page")
+
+    links = []
+    for href, lbl in re.findall(r'(?is)<a\b[^>]*\bhref=["\']([^"\']+)["\'][^>]*>(.*?)</a>', raw):
+        if len(links) >= 6:
+            break
+        clean_lbl = html.unescape(re.sub(r"<[^>]+>|\s+", " ", lbl)).strip()
+        abs_url = urllib.parse.urljoin(final_url, href)
+        if clean_lbl and abs_url.startswith(("http://", "https://")):
+            links.append((abs_url[:120], clean_lbl[:22]))
+
+    cleaned = re.sub(r"(?is)<(script|style|head|svg|noscript)[^>]*>.*?</\1>", " ", raw)
+    cleaned = re.sub(r"(?is)<!--.*?-->", " ", cleaned)
+    cleaned = re.sub(r"(?i)<(?:br|/p|/div|/li|/h[1-6]|/tr)[^>]*>", "\n", cleaned)
+    cleaned = re.sub(r"(?i)<li[^>]*>", "\n- ", cleaned)
+    cleaned = re.sub(r"<[^>]+>", " ", cleaned)
+    cleaned = html.unescape(cleaned)
+    lines = [re.sub(r"[ \t]+", " ", ln).strip() for ln in cleaned.splitlines()]
+    text = "\n".join(ln for ln in lines if ln)
+    text = "".join(ch if (ch == "\n" or 32 <= ord(ch) < 127) else " " for ch in text)[:2800]
+
+    out = [f"TITLE={title[:22]}", f"URL={final_url[:120]}", f"STATUS={status[:60]}"]
+    for u, l in links:
+        out.append(f"LINK={u}|{l}")
+    out.append("BODY:")
+    out.append(text or "(Empty page)")
+    return "\n".join(out) + "\n"
+
+
 class Bridge:
     def __init__(self, router=None, speak_fn=speak, record_fn=record_utterance, stt_fn=transcribe):
         self.router = router or Router()
@@ -731,6 +802,8 @@ class Bridge:
                     body = "LISTENING\n"
                 elif url.path == "/status":
                     body = json.dumps({"state": bridge.state, "queued": len(bridge.queue)}) + "\n"
+                elif url.path == "/web":
+                    body = fetch_web_page(q.get("url", ""))
                 else:
                     self.send_error(404)
                     return
