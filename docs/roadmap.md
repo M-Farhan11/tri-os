@@ -13,10 +13,10 @@
 | 8 | Final documentation, `v1.0.0` | `docs/final-polish` | Yes |
 
 ## Next
-| Work | Owner | Branch | Done |
-|---|---|---|---|
-| Boot logo and progress bar | Hamza | `feat/boot-logo` | |
-| Multitasking, `ps` and `kill` | Hamza | `feat/multitasking` | |
+| Work | Branch | Done |
+|---|---|---|
+| Boot logo and progress bar | `feat/boot-logo` | Yes |
+| Multitasking, `ps` and `kill` | `feat/multitasking` | |
 
 Details are in [team.md](team.md).
 

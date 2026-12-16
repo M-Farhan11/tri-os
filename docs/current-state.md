@@ -5,6 +5,7 @@
 ## Works
 - Repository and documentation
 - Build system, automated QEMU tests and GitHub Actions CI
+- Boot screen with logo and progress bar
 - Bootloader: memory map, A20, kernel loading, protected mode
 - C++ kernel with VGA text, serial output and `kprintf`
 - Interrupts (IDT, PIC), 100 Hz timer, PS/2 keyboard, panic screen
@@ -14,12 +15,12 @@
 - RAM file system: `ls cat write append rm`
 
 ## Not built yet
-- Boot logo with progress bar, and multitasking (assigned to Hamza, see [team.md](team.md))
+- Multitasking (see [team.md](team.md))
 - Viva preparation document
 - The extension ideas in the [roadmap](roadmap.md)
 
 ## Tests
-15 automated tests run locally with `make test` and on every pull request.
+16 automated tests run locally with `make test` and on every pull request.
 
 ## Known limits
 - The kernel binary may be at most 448 KB (the loader's temporary area)

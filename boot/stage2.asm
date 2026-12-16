@@ -22,15 +22,30 @@ KERNEL_TEMP    equ 0x10000          ; below 1 MB, reachable from real mode
 KERNEL_FINAL   equ 0x100000         ; 1 MB, where the kernel is linked to run
 CHUNK_SECTORS  equ 64               ; 32 KB per read never crosses a 64 KB segment
 COM1           equ 0x3F8
+BAR_CELLS      equ 20               ; one cell = 5%
+STEP_MICROS    equ 50000            ; pause per cell: the full bar takes 1 second
 
 stage2:
     mov [boot_drive], dl
-    mov si, msg_start
-    call print16
+    call show_logo
 
+    ; The bar moves only after the step before it has really finished.
     call detect_memory
+    mov si, msg_memory
+    mov al, BAR_CELLS * 25 / 100
+    call show_progress
     call enable_a20
+    mov si, msg_a20
+    mov al, BAR_CELLS * 50 / 100
+    call show_progress
     call load_kernel
+    mov si, msg_kernel
+    mov al, BAR_CELLS * 90 / 100
+    call show_progress
+    ; Drawn just before the switch, because BIOS output is impossible after it.
+    mov si, msg_protected
+    mov al, BAR_CELLS
+    call show_progress
 
     ; --- Switch to protected mode -------------------------------------------
     cli                             ; BIOS interrupt handlers are 16-bit code
@@ -39,6 +54,57 @@ stage2:
     or eax, 1                       ; CR0.PE = protection enable
     mov cr0, eax
     jmp CODE_SEL:protected_mode     ; far jump reloads CS and flushes old code
+
+; --- Boot screen ------------------------------------------------------------
+show_logo:
+    mov ax, 0x0003                  ; set 80x25 text mode, which clears the screen
+    int 0x10
+    ; Teletype output keeps the color already in a cell, so color the logo's
+    ; rows first by writing spaces with the wanted attribute.
+    mov ax, 0x0920                  ; AH = 09h write character + color, AL = space
+    mov bx, 0x000B                  ; page 0, light cyan on black
+    mov cx, 80 * LOGO_ROWS
+    int 0x10
+    mov si, msg_logo
+    jmp print16                     ; its RET returns to our caller
+
+; Fills the bar one cell at a time up to AL cells, with the text at SI after it.
+show_progress:
+    mov [bar_target], al
+    mov [bar_message], si
+.next:
+    movzx bx, byte [bar_filled]
+    cmp bl, [bar_target]
+    jae .done
+    mov byte [bar_cells + bx], '#'
+    inc bx
+    mov [bar_filled], bl
+
+    mov al, 100 / BAR_CELLS
+    mul bl                          ; AX = percent, at most 100
+    aam                             ; AH = AL / 10, AL = AL % 10
+    add al, '0'
+    mov [bar_percent + 2], al
+    mov al, ah
+    aam                             ; AH = hundreds, AL = tens
+    add al, '0'
+    mov [bar_percent + 1], al
+    test ah, ah
+    jz .below_100
+    mov byte [bar_percent], '1'
+.below_100:
+    mov si, bar_text                ; starts with 13, so it overwrites itself
+    call print16
+    mov si, [bar_message]
+    call print16
+
+    mov ah, 0x86                    ; BIOS wait: CX:DX microseconds
+    mov cx, STEP_MICROS >> 16
+    mov dx, STEP_MICROS & 0xFFFF
+    int 0x15                        ; if unsupported, the bar is just faster
+    jmp .next
+.done:
+    ret
 
 ; --- Memory map: INT 15h, EAX = E820h ---------------------------------------
 ; Each call returns one entry at ES:DI. EBX is the BIOS's position marker and
@@ -202,10 +268,36 @@ gdt_descriptor:
 
 ; --- Data -------------------------------------------------------------------
 boot_drive:       db 0
-msg_start:        db "TriOS stage 2", 13, 10, 0
-msg_memory_error: db "Error: no BIOS memory map", 13, 10, 0
-msg_a20_error:    db "Error: cannot enable A20", 13, 10, 0
-msg_disk_error:   db "Error: cannot read kernel", 13, 10, 0
+
+LOGO_ROWS equ 6
+msg_logo:
+    db 13, 10
+    db "   _____     _  ___  ____", 13, 10
+    db "  |_   _| __(_)/ _ \/ ___|", 13, 10
+    db "    | || '__| | | | \___ \", 13, 10
+    db "    | || |  | | |_| |___) |", 13, 10
+    db "    |_||_|  |_|\___/|____/", 13, 10
+    db 13, 10
+    db "  TriOS stage 2", 13, 10
+    db 13, 10, 0
+
+bar_text:      db 13, "  ["
+bar_cells:     times BAR_CELLS db '-'
+               db "] "
+bar_percent:   db "  0%  ", 0
+bar_filled:    db 0                 ; cells drawn so far
+bar_target:    db 0
+bar_message:   dw 0
+; All the same length, so a new one fully covers the one before.
+msg_memory:    db "Memory map read       ", 0
+msg_a20:       db "A20 line enabled      ", 0
+msg_kernel:    db "Kernel loaded         ", 0
+msg_protected: db "Entering 32-bit mode  ", 0
+
+; These start on a new line, below the progress bar.
+msg_memory_error: db 13, 10, "Error: no BIOS memory map", 13, 10, 0
+msg_a20_error:    db 13, 10, "Error: cannot enable A20", 13, 10, 0
+msg_disk_error:   db 13, 10, "Error: cannot read kernel", 13, 10, 0
 
 align 4
 disk_packet:

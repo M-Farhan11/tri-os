@@ -4,46 +4,9 @@
 |---|---|
 | Farhan (M-Farhan11) | Lead: builds the complete first version |
 | Akif | Refinement and extensions |
-| Hamza | Boot screen and multitasking (see below) |
+| Hamza | Refinement and extensions |
 
-## Hamza's tasks
-Set up first with the [usage guide](usage.md). Do task 1 before task 2: it is
-smaller and teaches the boot code.
-
-### Task 1: boot logo and progress bar
-**Branch:** `feat/boot-logo`. **Main file:** `boot/stage2.asm`.
-
-Show a text logo at boot with a progress bar below it, for example:
-```
- _____     _  ___  ____
-|_   _| __(_)/ _ \/ ___|
-  | || '__| | | | \___ \
-  | || |  | | |_| |___) |
-  |_||_|  |_|\___/|____/
-
-  [##########----------]  50%  Loading kernel
-```
-
-Good to know:
-- Put it in stage 2. Stage 1 has only 512 bytes; stage 2 has 4 KB, and NASM
-  stops with an error if it grows past that.
-- Use BIOS `INT 10h` before the switch to protected mode. `print16` already prints
-  a string. Printing `13` (carriage return) goes back to the line start, so the
-  bar can be redrawn in place.
-- Advance the bar at real steps: memory map, A20, kernel loaded, protected mode.
-  The kernel is small enough to load in one read, so that step cannot move
-  smoothly unless `CHUNK_SECTORS` is made smaller.
-- Booting is almost instant. `INT 15h` with `AH=86h` waits `CX:DX` microseconds; keep
-  the total under about 2 seconds.
-- `vga_init` in the kernel clears the screen, so the logo disappears when the
-  kernel starts.
-- `print16` also writes to the serial port, and `test_boot` looks for
-  `TriOS stage 2` there. Keep that text, or update the test.
-
-**Done when:** the logo and bar show on `make run`, the bar reaches 100%, the
-prompt still appears, and `make test` passes.
-
-### Task 2: multitasking
+## Planned: multitasking
 **Branch:** `feat/multitasking`. **New files:** `kernel/task/`, `kernel/arch/switch.asm`.
 
 Run several tasks in turn (round robin), with an Assembly context switch.

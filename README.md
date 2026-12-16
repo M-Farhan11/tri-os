@@ -7,6 +7,7 @@ Assembly sits at the bottom (bootloader, interrupt stubs, port I/O, math and
 string routines) and freestanding C++ sits on top (drivers, heap, file system,
 shell). There is no GUI, no GRUB and no standard library.
 
+![TriOS boot screen](docs/images/boot.png)
 ![TriOS shell](docs/images/shell.png)
 
 ## Commands
