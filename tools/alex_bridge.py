@@ -248,7 +248,47 @@ OPS = [("plus", "+"), ("add", "+"), ("minus", "-"), ("subtract", "-"), ("times",
 APP_WORDS = {"calculator": "calc", "calc": "calc", "terminal": "terminal", "browser": "browser",
              "settings": "settings", "task manager": "taskmgr", "security": "security",
              "app manager": "appmgr", "editor": "editor", "text editor": "editor", "my pc": "mypc",
-             "files": "mypc", "file explorer": "mypc", "recovery": "recovery", "image viewer": "viewer"}
+             "files": "mypc", "file explorer": "mypc", "recovery": "recovery", "image viewer": "viewer",
+             "security center": "security", "diagnostics": "diag", "system diagnostics": "diag"}
+APP_SPOKEN = {"calc": "the calculator", "terminal": "the terminal", "browser": "the browser",
+              "settings": "settings", "taskmgr": "task manager", "security": "security center",
+              "appmgr": "app manager", "editor": "the editor", "mypc": "my PC", "recovery": "recovery",
+              "viewer": "the image viewer", "diag": "diagnostics"}
+_FILLER = re.compile(r"^(?:(?:hey |ok |okay )?alexa?\W*)?(?:please |can you |could you )*|\W*(?:please|thanks|thank you)?\W*$")
+_APP_RE = "|".join(sorted(map(re.escape, APP_WORDS), key=len, reverse=True))
+
+
+def fast_route(text, context=""):
+    """Instant plans for exact, unambiguous commands; anything else returns None and goes to the LLM.
+    Patterns must match the whole utterance, so "open settings and turn on dark mode" is not cut short."""
+    t = _FILLER.sub("", text.lower().strip()).strip(" .!?")
+    focus = re.search(r"focus=([a-z]+)", context)
+    focus = focus.group(1) if focus else ""
+    if m := re.fullmatch(rf"(?:open|launch|start|show)(?: the| my)? ({_APP_RE})", t):
+        app = APP_WORDS[m.group(1)]
+        return [f"open_app:{app}"], f"Opening {APP_SPOKEN[app]}."
+    if m := re.fullmatch(rf"(close|minimi[sz]e|maximi[sz]e|restore)(?: the| my)? ({_APP_RE}|this|it|this window)", t):
+        do = {"close": "close", "minimise": "minimize", "minimize": "minimize", "maximise": "maximize",
+              "maximize": "maximize", "restore": "restore"}[m.group(1)]
+        app = "this" if m.group(2) in ("this", "it", "this window") else APP_WORDS[m.group(2)]
+        return [f"window:{do},{app}"], "Done."
+    if m := re.fullmatch(r"(?:go to|open|show|switch to)(?: the)? ([a-z& ]+?) tab(?: in ([a-z ]+))?", t):
+        tab, where = m.group(1).strip(), (m.group(2) or "").strip()
+        apps = [APP_WORDS[where]] if where in APP_WORDS else [a for a in APP_TABS if tab in APP_TABS[a]]
+        if focus in apps and tab in APP_TABS[focus]:
+            apps = [focus]  # "network tab" while Diagnostics is in front means its tab
+        if len(apps) == 1 and apps[0] in APP_TABS and tab in APP_TABS[apps[0]]:
+            return [f"app_tab:{apps[0]},{tab}"], f"Opening the {tab} tab."
+        return None
+    if m := re.fullmatch(r"(?:switch to |go to )?(?:desktop|desk) ([1-4])|(next|previous) desktop", t):
+        to = m.group(1) or ("next" if m.group(2) == "next" else "prev")
+        return [f"desk:{to}"], "Switching desktop."
+    if re.fullmatch(r"lock(?: the| my)? (?:screen|computer|pc)", t):
+        return ["lock_screen"], "Locking your screen."
+    if re.fullmatch(r"take a screenshot|screenshot", t):
+        return ["screenshot"], "Screenshot saved."
+    return None
+
 
 
 def local_route(prompt):
@@ -520,9 +560,13 @@ class Bridge:
             return
         self.state = "thinking"
         t0 = time.time()
+        fast = fast_route(text, self.context)
         recent = "".join(f"Earlier: {h}\n" for h in self.history)
         prompt = (f"Screen: {self.context}\n" if self.context else "") + recent + f"User: {text}"
-        provider, actions, reply = self.router.route(prompt, text)
+        if fast:
+            provider, (actions, reply) = "instant", fast
+        else:
+            provider, actions, reply = self.router.route(prompt, text)
         reply = reply.replace("{user}", self.display_name())
         self.history = (self.history + [f"{text} -> {', '.join(actions) or 'answer'}"])[-6:]
         # A plain answer needs nothing from TriOS: say it now instead of after the guest's next poll.

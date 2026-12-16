@@ -87,6 +87,42 @@ class WindowOpTests(unittest.TestCase):
             ab.validate_plan({"actions": [{"op": "app_tab", "app": "calc", "tab": "x"}], "reply": "x"})
 
 
+class FastRouteTests(unittest.TestCase):
+    def test_exact_commands_skip_the_llm(self):
+        cases = {
+            "open the calculator": ["open_app:calc"],
+            "Hey Alex, please close settings.": ["window:close,settings"],
+            "close this": ["window:close,this"],
+            "minimise the terminal": ["window:minimize,terminal"],
+            "go to the firewall tab": ["app_tab:security,firewall"],
+            "open the network tab in settings": ["app_tab:settings,network"],
+            "next desktop": ["desk:next"],
+            "lock the screen": ["lock_screen"],
+        }
+        for text, actions in cases.items():
+            plan = ab.fast_route(text)
+            self.assertIsNotNone(plan, text)
+            self.assertEqual(plan[0], actions, text)
+            ab.validate_plan({"actions": [], "reply": plan[1]})
+
+    def test_ambiguous_or_compound_goes_to_llm(self):
+        for text in ("network tab", "go to the network tab", "open settings and turn on dark mode",
+                     "close everything", "what is open"):
+            self.assertIsNone(ab.fast_route(text), text)
+
+    def test_focus_disambiguates_tab(self):
+        self.assertEqual(ab.fast_route("go to the network tab", "focus=diag/Overview;wins=diag*")[0],
+                         ["app_tab:diag,network"])
+
+    def test_bridge_uses_fast_path(self):
+        calls = []
+        b = ab.Bridge(router=ab.Router([("groq", lambda p: calls.append(p))]), speak_fn=lambda t: None)
+        b.next_body("admin")
+        b.handle_text("open the terminal")
+        self.assertEqual(calls, [])
+        self.assertIn("PROVIDER=instant", b.next_body("admin"))
+
+
 class WakeTests(unittest.TestCase):
     def test_wake_phrase_variants(self):
         for heard in ("Hey Alex, open terminal", "Hey, Alexa, open terminal", "alex open terminal"):
@@ -160,9 +196,9 @@ class BridgeTests(unittest.TestCase):
             return '{"actions": [{"op": "window", "do": "close", "app": "this"}], "reply": "Closed."}'
         b = ab.Bridge(router=ab.Router([("groq", llm)]), speak_fn=self.spoken.append)
         b.next_body("admin", "focus=calc;wins=calc*;desk=1;cpu=3;mem=20")
-        b.handle_text("close this")
+        b.handle_text("get rid of this window for me")
         self.assertIn("Screen: focus=calc;wins=calc*", seen[0])
-        self.assertIn("User: close this", seen[0])
+        self.assertIn("User: get rid of this window for me", seen[0])
         self.assertIn("ACT=window:close,this", b.next_body("admin"))
 
     def test_query_result_is_phrased_by_the_llm(self):
@@ -200,9 +236,9 @@ class BridgeTests(unittest.TestCase):
             return '{"actions": [{"op": "app_tab", "app": "settings", "tab": "network"}], "reply": "Done."}'
         b = ab.Bridge(router=ab.Router([("groq", llm)]), speak_fn=self.spoken.append)
         b.next_body("admin")
-        b.handle_text("open settings")
-        b.handle_text("now the network tab")
-        self.assertIn("Earlier: open settings -> app_tab:settings,network", seen[1])
+        b.handle_text("I need to change some settings")
+        b.handle_text("now the network one")
+        self.assertIn("Earlier: I need to change some settings -> app_tab:settings,network", seen[1])
         for i in range(10):
             b.handle_text(f"request {i}")
         self.assertEqual(len(b.history), 6)
