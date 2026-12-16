@@ -1,0 +1,20 @@
+# Roadmap
+
+| # | Milestone | Branch | Done |
+|---|---|---|---|
+| 0 | Repository and documentation | `main` | Yes |
+| 1 | Toolchain, CI, bootloader to protected mode | `feat/toolchain-boot` | |
+| 2 | C++ kernel printing to VGA and serial | `feat/kernel-core` | |
+| 3 | Interrupts, keyboard, timer, panic screen | `feat/interrupts-drivers` | |
+| 4 | Shell and basic commands | `feat/shell` | |
+| 5 | Assembly toolkit | `feat/asm-toolkit` | |
+| 6 | Memory manager | `feat/memory-manager` | |
+| 7 | RAM file system | `feat/ramfs` | |
+| 8 | Final documentation, `v1.0.0` | `docs/final-polish` | |
+
+## Ideas after v1.0.0
+- Round-robin multitasking with an Assembly context switch
+- Paging
+- Saving files to the disk image
+- Shell pipes, tab completion or a small text editor
+- A number-base converter or bit-manipulation commands in Assembly
