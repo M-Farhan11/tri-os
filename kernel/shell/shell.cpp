@@ -7,6 +7,7 @@
 namespace {
 const CommandGroup* const groups[] = {
     &system_commands,
+    &asm_commands,
 };
 
 // --- History: ring of the most recent lines ----------------------------------
