@@ -105,7 +105,7 @@ def check(output, *expected):
 # --- Tests: every function named test_* runs in its own fresh VM -------------
 
 def test_boot(vm):
-    check(vm.wait_for("protected mode"), "TriOS stage 2", "TriOS kernel reached")
+    check(vm.wait_for("reported by the BIOS"), "TriOS stage 2", "TriOS kernel", "Boot OK")
 
 
 def main():

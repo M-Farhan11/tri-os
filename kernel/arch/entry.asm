@@ -6,6 +6,7 @@ bits 32
 global _start
 extern __bss_start
 extern __bss_end
+extern kernel_main
 
 section .text.entry progbits alloc exec nowrite align=16
 _start:
@@ -23,21 +24,12 @@ _start:
     mov esp, stack_top
     xor ebp, ebp
 
-    ; Milestone 1 placeholder: prove we got here. Milestone 2 calls C++.
-    mov esi, message
-    mov dx, 0x3F8
-.next:
-    lodsb
-    test al, al
-    jz .halt
-    out dx, al
-    jmp .next
-.halt:
+    call kernel_main
+
+.halt:                              ; kernel_main should never return
+    cli
     hlt
     jmp .halt
-
-section .rodata
-message: db "TriOS kernel reached in protected mode", 13, 10, 0
 
 section .bss
 align 16
