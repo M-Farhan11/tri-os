@@ -290,7 +290,7 @@ def test_calc(vm):
 
 def test_asm_commands(vm):
     vm.ready()
-    check(vm.run("cpuid"), "Vendor:", "Features: fpu")
+    check(vm.run("cpuid"), "Vendor:", "Features: fpu", "Brand:", "hypervisor:")
     check(vm.run("regs"), "cs=0008 ds=0010 ss=0010", "eip=001", "IF=1 DF=0")
     equal(vm.run("strlen hello world"), "11\n")
     check(vm.run("strlen"), "Usage: strlen <text>")

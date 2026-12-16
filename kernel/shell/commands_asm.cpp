@@ -50,7 +50,42 @@ void cmd_cpuid(const Args&) {
     kprintf("Vendor:   %s (highest leaf %u)\n", vendor, r.eax);
 
     asm_cpuid(1, &r);
-    kprintf("Family %u, model %u, stepping %u\n", r.eax >> 8 & 0xF, r.eax >> 4 & 0xF, r.eax & 0xF);
+    // Family 0xF and 6 add the extended fields (Intel SDM vol. 2, CPUID leaf 1 EAX).
+    uint32_t family = r.eax >> 8 & 0xF, model = r.eax >> 4 & 0xF;
+    if (family == 0xF) family += r.eax >> 20 & 0xFF;
+    if (family == 0x6 || family >= 0xF) model |= (r.eax >> 16 & 0xF) << 4;
+    kprintf("Family %u, model %u, stepping %u\n", family, model, r.eax & 0xF);
+    bool hypervisor = (r.ecx & 1u << 31) != 0;  // set by every hypervisor, never by real silicon
+    CpuidResult leaf1 = r;
+
+    CpuidResult x;
+    asm_cpuid(0x80000000u, &x);
+    uint32_t max_ext = x.eax;
+    if (max_ext >= 0x80000004u) {  // brand string: 48 ASCII bytes over three leaves
+        char brand[49];
+        for (uint32_t i = 0; i < 3; i++) {
+            asm_cpuid(0x80000002u + i, &x);
+            memcpy(brand + i * 16, &x, 16);  // EAX EBX ECX EDX, in that order
+        }
+        brand[48] = '\0';
+        const char* b = brand;
+        while (*b == ' ') b++;
+        kprintf("Brand:    %s\n", b);
+    }
+    if (max_ext >= 0x80000006u) {
+        asm_cpuid(0x80000006u, &x);
+        kprintf("L2 cache: %u KB, %u-byte lines\n", x.ecx >> 16, x.ecx & 0xFF);
+    }
+    if (hypervisor) {
+        asm_cpuid(0x40000000u, &x);  // hypervisor vendor in EBX ECX EDX
+        char hv[13];
+        memcpy(hv, &x.ebx, 4);
+        memcpy(hv + 4, &x.ecx, 4);
+        memcpy(hv + 8, &x.edx, 4);
+        hv[12] = '\0';
+        kprintf("Running under a hypervisor: %s\n", hv[0] ? hv : "(unnamed)");
+    }
+    r = leaf1;
 
     struct Feature { const char* name; bool present; };
     const Feature features[] = {
