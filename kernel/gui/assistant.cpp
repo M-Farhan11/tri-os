@@ -376,6 +376,12 @@ uint32_t who_color(Who w) {
 
 bool alex_online() { return alex.online; }
 
+uint32_t alex_revision() {
+    uint32_t h = static_cast<uint32_t>(alex.count) * 2u + (alex.online ? 1u : 0u);
+    for (const char* c = alex.host_state; *c; c++) h = h * 31u + static_cast<uint8_t>(*c);
+    return h * 31u + static_cast<uint8_t>(alex.pending_cmd[0]) + (alex.busy ? 7u : 0u);
+}
+
 const char* alex_badge() {
     if (!alex.online) return "Alex Off";
     if (alex.busy || alex.pending_cmd[0] || strcmp(alex.host_state, "listening") == 0 ||

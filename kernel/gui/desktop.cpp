@@ -1273,11 +1273,11 @@ void desktop_run() {
             return;
         }
         net_poll();
-        bool was_online = alex_online();
+        uint32_t alex_rev = alex_revision();
         alex_tick();
         diag_sample();
         clip_tick();
-        bool dirty = was_online != alex_online();
+        bool dirty = alex_rev != alex_revision();  // Alex changes show at once, not at the next refresh
         MouseEvent mev;
         while (mouse_poll(&mev)) {
             handle_mouse(mev);
@@ -1298,7 +1298,10 @@ void desktop_run() {
             serial_line("desktop: locked\n");
             dirty = true;
         }
-        if (timer_ticks() - last_refresh >= 25) {
+        // A full frame costs ~150 ms of host time under QEMU, so redrawing an unchanged screen 4x a
+        // second kept the idle desktop ~50% busy. Input and Alex redraw at once; the clock shows
+        // minutes and Diagnostics samples every 1 s at most, so a 1 s refresh loses nothing.
+        if (timer_ticks() - last_refresh >= 100) {
             last_refresh = timer_ticks();
             dirty = true;
         }
