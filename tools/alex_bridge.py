@@ -205,22 +205,27 @@ def http_json(url, body, headers, timeout=TIMEOUT):
             time.sleep(1.5)
 
 
-def call_gemini(prompt):
+ANSWER_PROMPT = """You are Alex, the voice of the TriOS desktop. You get the user's question and live system
+data. Answer in one or two short spoken sentences using only that data. No markdown, no lists, no JSON."""
+
+
+def call_gemini(prompt, system=SYSTEM_PROMPT, as_json=True):
     key = os.environ.get("GEMINI_API_KEY")
     if not key:
         raise RuntimeError("GEMINI_API_KEY not set")
     model = os.environ.get("ALEX_GEMINI_MODEL", GEMINI_DEFAULT)
     data = http_json(
         f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-        {"systemInstruction": {"parts": [{"text": SYSTEM_PROMPT}]},
+        {"systemInstruction": {"parts": [{"text": system}]},
          "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-         "generationConfig": {"responseMimeType": "application/json", "temperature": 0.1,
+         "generationConfig": {"responseMimeType": "application/json" if as_json else "text/plain",
+                              "temperature": 0.1,
                               "thinkingConfig": {"thinkingLevel": "minimal"}}},  # halves latency for short plans
         {"x-goog-api-key": key})
     return data["candidates"][0]["content"]["parts"][0]["text"]
 
 
-def call_groq(prompt):
+def call_groq(prompt, system=SYSTEM_PROMPT, as_json=True):
     key = os.environ.get("GROQ_API_KEY")
     if not key:
         raise RuntimeError("GROQ_API_KEY not set")
@@ -228,8 +233,8 @@ def call_groq(prompt):
     model = os.environ.get("ALEX_GROQ_MODEL", "qwen/qwen3.8-27b")
     data = http_json(
         "https://api.groq.com/openai/v1/chat/completions",
-        {"model": model, "temperature": 0.1, "response_format": {"type": "json_object"},
-         "messages": [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": prompt}]},
+        {"model": model, "temperature": 0.1, "response_format": {"type": "json_object" if as_json else "text"},
+         "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}]},
         {"Authorization": f"Bearer {key}"})
     return data["choices"][0]["message"]["content"]
 
@@ -320,6 +325,23 @@ class Router:
         except ValueError:
             log("all providers failed:", "; ".join(errors))
             return "local", [], "Sorry, I could not reach my AI providers and no offline rule matched."
+
+
+def answer_from_data(router, question, data):
+    """Turn raw query output ("CPU 18% busy; busiest: desktop 12%") into a natural spoken answer.
+    Returns None when no provider answers, so the caller falls back to the plan's template."""
+    for name, fn in router.providers:
+        if time.time() < router.cooldown_until.get(name, 0.0):
+            continue
+        try:
+            text = fn(f"Question: {question}\nData: {data}", system=ANSWER_PROMPT, as_json=False)
+            text = re.sub(r"<think>.*?</think>", "", text, flags=re.S)  # reasoning models may prepend this
+            text = " ".join(text.replace("*", "").split())[:220]
+            if text:
+                return text
+        except Exception as e:
+            log(f"{name} answer failed ({short_error(e)})")
+    return None
 
 
 def short_error(e):
@@ -589,6 +611,9 @@ class Bridge:
         if not ok:
             text = {"locked": "Your session is locked. Please sign in first.",
                     "denied by user": "Okay, I cancelled that command."}.get(res, f"I could not do that: {res}.")
+        elif any(a.startswith("query:") for a in task["actions"]) and res:
+            # Live data: let the LLM phrase it; the plan's own template is the fallback.
+            text = answer_from_data(self.router, task["heard"], res) or task["say"].replace("{result}", res)
         else:
             text = task["say"].replace("{result}", res or "done")
         self.state = "speaking"

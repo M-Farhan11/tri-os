@@ -165,6 +165,34 @@ class BridgeTests(unittest.TestCase):
         self.assertIn("User: close this", seen[0])
         self.assertIn("ACT=window:close,this", b.next_body("admin"))
 
+    def test_query_result_is_phrased_by_the_llm(self):
+        calls = []
+        def llm(prompt, system=ab.SYSTEM_PROMPT, as_json=True):
+            calls.append((prompt, as_json))
+            if as_json:
+                return '{"actions": [{"op": "query", "what": "cpu"}], "reply": "{result}"}'
+            return "<think>hmm</think>The CPU is **18%** busy, mostly the desktop."
+        b = ab.Bridge(router=ab.Router([("groq", llm)]), speak_fn=self.spoken.append)
+        b.next_body("admin")
+        b.handle_text("how busy is the cpu")
+        b.next_body("admin")
+        b.ack(1, True, "CPU 18% busy; busiest: desktop 12%")
+        self.assertEqual(self.spoken, ["The CPU is 18% busy, mostly the desktop."])
+        self.assertIn("Data: CPU 18% busy", calls[1][0])
+        self.assertFalse(calls[1][1])
+
+    def test_query_falls_back_to_template(self):
+        def llm(prompt, system=ab.SYSTEM_PROMPT, as_json=True):
+            if as_json:
+                return '{"actions": [{"op": "query", "what": "mem"}], "reply": "Memory: {result}"}'
+            raise TimeoutError()
+        b = ab.Bridge(router=ab.Router([("groq", llm)]), speak_fn=self.spoken.append)
+        b.next_body("admin")
+        b.handle_text("memory?")
+        b.next_body("admin")
+        b.ack(1, True, "RAM 30% used")
+        self.assertEqual(self.spoken, ["Memory: RAM 30% used"])
+
     def test_question_is_spoken_at_once_not_twice(self):
         b = ab.Bridge(router=ab.Router([("groq", ok('{"actions": [], "reply": "Fine, {user}."}'))]),
                       speak_fn=self.spoken.append)
