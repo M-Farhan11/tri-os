@@ -15,6 +15,20 @@ Concise technical answers for presenting **TriOS** (32-bit x86 Assembly & C++17 
 - **Execution Paths in Assembly:**
   - Interrupt & exception stubs (`interrupts.asm`), GDT/TSS flush (`gdt.asm`), task context switch (`switch.asm`), page-directory load / `CR3` / `CR0.PG` (`paging.asm`), port I/O (`ports.asm`), and `asmlib` checked 32-bit math (`JO`/`DIV` overflow & divide-by-zero checks), `CPUID`, register snapshot, and `REPNE SCASB` string length.
 
+### Performance Assembly (`asmlib/pixel.asm`, `asmlib/sha256.asm`, `asmlib/cpu.asm`)
+Measured in the guest with `bench` (best of 5 runs, CPU cycles from `RDTSC`; numbers vary by run under QEMU):
+
+| Routine | Technique | Why it is faster / what to say in the viva |
+|---|---|---|
+| `asm_rdtsc` | `RDTSC` then `RET` | The 64-bit count is already in `EDX:EAX`, the cdecl 64-bit return pair: one instruction. |
+| `asm_fill32` | `REP STOSD` | One string instruction fills a whole row; every rectangle and the wallpaper use it (about 1.2-1.5x C). |
+| `asm_blend_row` | packed multiply | Red and blue sit 16 bits apart, so one `IMUL` blends both (255 x 255 = `0xFE01` fits in 16 bits); the colour's share is computed once per row. `bench` checks it matches C bit for bit. |
+| `asm_glyph_blit` | `SHL` into carry + `JNC` | Each font bit goes into `CF`; transparent pixels are skipped. The 8 columns are unrolled with a NASM macro: a looped version measured 0.4x of C because of branch overhead, a good example of measuring before claiming. |
+| `asm_sha256_compress` | `BSWAP`, `ROR` | FIPS 180-4 block function: `BSWAP` turns the big-endian words around in one instruction; `ROR` is the spec's `ROTR`; `Maj = (a AND b) OR (c AND (a OR b))` saves one operation. Checked by two FIPS vectors in `sectest`. |
+| `disasm` | ModRM/SIB decoding | `kernel/shell/disasm.cpp` decodes the kernel's own machine code (`disasm asm_fill32`). Checked against `llvm-objdump` over all 84,904 kernel instructions with no length mismatches. |
+
+`cpuid` decodes vendor, extended family/model, the 48-byte brand string (leaves `0x80000002-4`) and the hypervisor (`CPUID.1:ECX` bit 31, leaf `0x40000000`: `TCGTCGTCGTCG` under QEMU).
+
 ## 3. Memory Management (`kernel/mm/pmm.cpp`, `vmm.cpp`, `heap.cpp`)
 - **Heap (`heap.cpp`):** First-fit dynamic allocator (`kmalloc`/`kfree`) with forward/backward block coalescing and magic headers.
 - **PMM (`pmm.cpp`):** 4 KB frame bitmap initialized above `__kernel_end + heap` using usable E820 regions.
