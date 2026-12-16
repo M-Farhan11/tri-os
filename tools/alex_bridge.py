@@ -62,6 +62,7 @@ Allowed actions (use only these, in the order they should run):
 - {{"op": "mypc_open", "dir": "folder path, empty for root"}}
 - {{"op": "browser_open", "url": "http://... (plain http only)"}}
 - {{"op": "settings_display", "dark": 0 or 1, "wallpaper": 0-3, "accent": one of {ACCENTS}}} (fields optional)
+  wallpapers: 0 Indigo, 1 Ocean Teal, 2 Slate, 3 Ubuntu Aubergine
 - {{"op": "screenshot"}}
 - {{"op": "sys_status"}}   reports free RAM, IP address and time
 - {{"op": "lock_screen"}}
