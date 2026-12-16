@@ -127,6 +127,7 @@ sudo apt install -y git nasm clang lld llvm qemu-system-x86 make python3
 - [Idea & Scope](idea.md): Original vision, current coverage, and remaining virtual gaps
 - [Technical Context](context.md): Core invariants, internal coupling, and safe extension recipes
 - [Architecture (HLD & LLD)](architecture.md): Layering, memory/disk maps, IDT/GDT/syscalls, and internal APIs
+- [Design System](design.md): Authoritative colors, themes, typography, pixel icons, window layout, and UI rules (enforced by `CLAUDE.md`)
 - [AI Assistant ("Alex") Blueprint](ai_assistant.md): Gemini primary + Groq fallback voice agent roadmap
 - [Developer Handoff](HANDOFF.md): Latest changes, build commands, verified tests, and known issues
 - [Plan & Milestones](plan.md): Full project inventory, feature checkboxes, roadmap, and pending work
