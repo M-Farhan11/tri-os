@@ -140,6 +140,16 @@ void cmd_sysinfo(const Args&) {
     print_queries(topics, 7);
 }
 
+void cmd_alex(const Args& args) {
+    // Alex acts through the desktop session (the desktop polls the bridge), so the CLI can not use it.
+    if (!auth_is_logged_in() || auth_is_locked()) {
+        kprintf("Alex works inside a signed-in desktop session: run desktop, sign in, then use the Terminal app\n");
+        return;
+    }
+    if (alex_submit(args.rest(1))) kprintf("Sent to Alex. The reply appears in the Alex window and is spoken.\n");
+    else kprintf("Alex bridge offline: run python tools/alex_bridge.py on the host\n");
+}
+
 void cmd_win(const Args&) {
     char out[200];
     diag_query("windows", out, sizeof(out));
@@ -309,6 +319,7 @@ const Command commands[] = {
     {"top", "top", "CPU, memory and per-task CPU use", 0, cmd_top},
     {"sysinfo", "sysinfo", "One-screen system summary", 0, cmd_sysinfo},
     {"win", "win", "List desktop windows", 0, cmd_win},
+    {"alex", "alex <request>", "Ask the Alex assistant (desktop Terminal)", 1, cmd_alex},
     {"diag", "diag", "System diagnostics report from live kernel counters", 0, cmd_diag},
     {"fw", "fw [list|on|off|events|add|del]", "Firewall rules and network events", 0, cmd_fw},
     {"integrity", "integrity", "Verify bootloader and kernel against the build manifest", 0, cmd_integrity},

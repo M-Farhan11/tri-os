@@ -99,7 +99,8 @@ void desktop_open_browser_url(const char* url);
 // Alex assistant (kernel/gui/assistant.cpp): polls the host bridge at 10.0.2.2:8765.
 void alex_tick();  // call every desktop loop iteration; polling is rate-limited inside
 bool alex_online();
-uint32_t alex_revision();  // changes whenever anything the Alex UI shows changes
+uint32_t alex_revision();
+bool alex_submit(const char* text);  // queue a typed request; false when the bridge is offline  // changes whenever anything the Alex UI shows changes
 const char* alex_badge();  // "Off", "Ready", "Active"
 void alex_draw(int cx, int cy, int cw, int ch);
 void alex_click(int rx, int ry, int cw, int ch);

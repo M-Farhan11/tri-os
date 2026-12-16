@@ -402,6 +402,14 @@ uint32_t who_color(Who w) {
 
 bool alex_online() { return alex.online; }
 
+// Terminal "alex <request>": the same path as typing into the Alex window.
+bool alex_submit(const char* text) {
+    shell_copy(alex.input, sizeof(alex.input), text);
+    int before = alex.count;
+    submit_prompt();
+    return alex.count == before + 1;  // only the user's line was logged: no "Bridge offline" error
+}
+
 uint32_t alex_revision() {
     uint32_t h = static_cast<uint32_t>(alex.count) * 2u + (alex.online ? 1u : 0u);
     for (const char* c = alex.host_state; *c; c++) h = h * 31u + static_cast<uint8_t>(*c);

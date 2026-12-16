@@ -233,6 +233,7 @@ def test_system_commands(vm):
     check(out, "cpu       CPU ", "% busy", "mem       RAM ", "tasks     ", "shell (")
     check(vm.run("sysinfo"), "time ", "uptime    Up 0 h", "disk      Disk ", "net       ", "security  Integrity")
     check(vm.run("win"), "windows: none")
+    check(vm.run("alex open the calculator"), "inside a signed-in desktop session")
     equal(vm.run("clear"), "")
     equal(vm.run("color yellow blue"), "")
     check(vm.run("color nope"), "Unknown color")
@@ -646,6 +647,7 @@ class FakeAlexBridge:
         self.plans, self.acks = [], []
         self.ctx = ""
         self.alerts = []
+        self.prompts = []
         bridge = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
@@ -653,6 +655,8 @@ class FakeAlexBridge:
                 url = urllib.parse.urlparse(self.path)
                 q = {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
                 body = "STATE=idle\nKEYS=none\nNONE\n"
+                if url.path == "/prompt":
+                    bridge.prompts.append(q.get("text", ""))
                 if url.path == "/next":
                     bridge.ctx = q.get("ctx", bridge.ctx)
                     if ";alert=" in bridge.ctx:
@@ -734,6 +738,15 @@ def test_alex_assistant_executes_and_respects_lock(qemu, image):
             bridge.plans.append("ID=12\nACT=copy_from:editor\nSAY=ok\n")
             ack = bridge.wait_ack()
             assert ack.get("ok") == "1" and ack.get("res") == "copied", ack
+            # Terminal "alex <request>" reaches the bridge as a typed prompt.
+            vm.qmp("send-key", keys=[{"type": "qcode", "data": "ctrl"}, {"type": "qcode", "data": "alt"},
+                                     {"type": "qcode", "data": "t"}])
+            time.sleep(1)
+            vm.type("alex what time is it\n")
+            deadline = time.time() + 5
+            while not bridge.prompts and time.time() < deadline:
+                time.sleep(0.2)
+            assert bridge.prompts == ["what time is it"], bridge.prompts
             # Disallowed op is refused, not executed.
             bridge.plans.append("ID=2\nACT=format_disk:all\nSAY=x\n")
             ack = bridge.wait_ack()
