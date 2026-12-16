@@ -5,7 +5,7 @@
 |---|---|
 | `make test` | Builds, then runs `tests/run_tests.py`: 37 QEMU tests driven over QMP (keyboard, mouse, screendump) and the serial log |
 | `python3 tests/run_tests.py -k <text>` | Runs only tests whose name contains `<text>` |
-| `python tools/test_alex_bridge.py` | 13 host-side unit tests for the Alex bridge (routing, failover, plan validation, wire format, spoken acks). No network or keys needed |
+| `python tools/test_alex_bridge.py` | 30 host-side unit tests for the Alex bridge (routing, failover, plan validation, fast path, screen context, memory, data answers, wire format, spoken acks). No network or keys needed |
 
 Each QEMU test boots a private copy of `build/trios.img`, so tests never affect each other or the built image. CLI tests boot with `-fw_cfg name=opt/trios,string=cli`; GUI tests wait for `desktop: fb ready` on serial.
 
@@ -13,14 +13,14 @@ Each QEMU test boots a private copy of `build/trios.img`, so tests never affect 
 | Area | Tests |
 |---|---|
 | Boot, keyboard, line editing, panic | `test_boot`, `test_boot_logo`, `test_keyboard`, `test_line_editing`, `test_exception_shows_panic`, `test_crash`, `test_reboot`, `test_halt` |
-| Shell + Assembly library | `test_system_commands`, `test_history`, `test_calc`, `test_asm_commands`, `test_hexdump`, `test_dmesg_and_tab_completion` |
+| Shell + Assembly library | `test_system_commands`, `test_history`, `test_calc`, `test_asm_commands` (also `cpuid` brand/hypervisor, `bench` with asm == C checks for blend and glyphs, `disasm` output and address bounds), `test_hexdump`, `test_dmesg_and_tab_completion` |
 | Memory, paging | `test_memory_commands`, `test_paging_guard_page` |
 | TRFS v2 | `test_files`, `test_file_limit`, `test_fs_v2_folders`, `test_file_utilities_and_disk`, `test_disk_persistence` |
 | Scheduler, Ring 3, ELF | `test_preemption`, `test_sleeping_task`, `test_task_finishes`, `test_task_errors`, `test_many_tasks`, `test_ring3_syscalls`, `test_ring3_fault_isolation`, `test_elf32_exec` |
 | Network | `test_network_stack`, `test_firewall_blocks_ping` |
-| Security | `test_security_primitives`, `test_v3_security_and_diagnostics` (measured boot, FIM baseline/tamper/detect, firewall rules, `diag`, `nice`) |
+| Security | `test_security_primitives` (two FIPS SHA-256 vectors through the Assembly compression function), `test_v3_security_and_diagnostics` (measured boot, FIM baseline/tamper/detect, firewall rules, `diag`, `nice`) |
 | Desktop GUI | `test_desktop_gui_boot_and_login`, `test_desktop_apps_and_recovery_security` |
-| Alex assistant | `test_alex_assistant_executes_and_respects_lock` (a fake bridge on 127.0.0.1:8765 queues plans; checks the real Calculator result `40`, refusal of an unknown op, refusal while locked) |
+| Alex assistant | `test_alex_assistant_executes_and_respects_lock` (a fake bridge on 127.0.0.1:8765 queues plans; checks the real Calculator result `40`, refusal of an unknown op, refusal while locked, window close and "not open", app tabs, live `query:tasks`/`query:windows`, screen context on each poll) |
 
 ## Not covered automatically (manual checks)
 - Session auto-lock (needs 5+ minutes idle): set Security Center > Accounts > 5 min, leave the desktop, expect the lock screen and `SESSION_EXPIRED` in `system/audit.log`.
