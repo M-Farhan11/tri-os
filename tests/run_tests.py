@@ -251,6 +251,35 @@ def test_hexdump(vm):
     check(vm.run("hexdump xyz"), "Not a number")
 
 
+def test_files(vm):
+    vm.ready()
+    check(vm.run("ls"), "welcome.txt", "1 files")
+    check(vm.run("cat welcome.txt"), "Welcome to TriOS!")
+    before = vm.run("mem")
+    equal(vm.run("write notes hello  world"), "")
+    equal(vm.run("append notes second line"), "")
+    equal(vm.run("cat notes"), "hello  world\nsecond line\n")
+    check(vm.run("ls"), "    25  notes", "2 files")
+    equal(vm.run("write notes replaced"), "")
+    equal(vm.run("cat notes"), "replaced\n")
+    equal(vm.run("rm notes"), "")
+    equal(vm.run("mem"), before)  # deleting gives all memory back
+    equal(vm.run("cat notes"), "notes: file not found\n")
+    equal(vm.run("rm notes"), "notes: file not found\n")
+    check(vm.run("write onlyname"), "Usage: write <file> <text>")
+    check(vm.run("write " + "n" * 24 + " x"), "1 to 23 characters")
+
+
+def test_file_limit(vm):
+    vm.ready()
+    for i in range(31):  # welcome.txt already uses one of the 32 slots
+        equal(vm.run(f"write f{i} x"), "")
+    equal(vm.run("write extra x"), "extra: too many files (limit 32)\n")
+    equal(vm.run("append f0 y"), "")  # existing files still work
+    vm.run("rm f5")
+    equal(vm.run("write extra x"), "")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--qemu", default="qemu-system-i386")

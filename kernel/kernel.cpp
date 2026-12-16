@@ -5,6 +5,7 @@
 #include "heap.h"
 #include "interrupts.h"
 #include "keyboard.h"
+#include "ramfs.h"
 #include "serial.h"
 #include "shell.h"
 #include "timer.h"
@@ -32,6 +33,7 @@ extern "C" void kernel_main() {
     kprintf("Type 'help' to list the commands.\n");
 
     heap_init();
+    fs_init();
     cpu_enable_interrupts();
     shell_run();
 }
