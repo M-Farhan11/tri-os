@@ -10,9 +10,10 @@
 - Interrupts (IDT, PIC), 100 Hz timer, PS/2 keyboard, panic screen
 - Shell with history: `help clear echo about color history uptime reboot halt crash`
 - Assembly toolkit: `calc cpuid regs strlen`
+- Heap with `kmalloc`/`kfree`, and `mem hexdump memtest`
 
 ## Not built yet
-- Everything in milestones 6-8 of the [roadmap](roadmap.md)
+- Everything in milestones 7-8 of the [roadmap](roadmap.md)
 
 ## Known limits
 - The kernel binary may be at most 448 KB (the loader's temporary area)
