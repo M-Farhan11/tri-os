@@ -230,6 +230,27 @@ def test_asm_commands(vm):
     check(vm.run("strlen"), "Usage: strlen <text>")
 
 
+def test_memory_commands(vm):
+    vm.ready()
+    before = vm.run("mem")
+    check(before, "Heap at 0x001", "usable", "reserved")
+    output = vm.run("memtest")
+    check(output, "Memory test passed")
+    assert "FAILED" not in output, output
+    equal(vm.run("mem"), before)  # no leak
+
+
+def test_hexdump(vm):
+    vm.ready()
+    boot_sector = vm.run("hexdump 0x7c00 16")
+    check(boot_sector, "00007c00  ea 05 7c 00 00")  # JMP 0000:7C05
+    check(vm.run("hexdump 0x7dfe 2"), "55 aa")
+    equal(len(vm.run("hexdump 0x7c00 256").splitlines()), 16)
+    check(vm.run("hexdump 0x7c00 257"), "must be 1 to 256")
+    check(vm.run("hexdump 0xffffffff 2"), "past the end")
+    check(vm.run("hexdump xyz"), "Not a number")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--qemu", default="qemu-system-i386")
