@@ -15,6 +15,8 @@ enum class AppId : int {
     Calc,
     Recovery,
     ImageViewer,
+    Assistant,  // "Alex" voice/text agent (kernel/gui/assistant.cpp)
+    Diagnostics,  // System Diagnostics (kernel/gui/diagnostics.cpp)
     Count
 };
 
@@ -27,10 +29,19 @@ struct Window {
     bool minimized;
     bool maximized;
     int z_order;
+    int desk;      // virtual desktop 0..DESKTOPS-1
+    bool snapped;  // half-screen snap; saved_* holds the floating geometry
 };
 
 constexpr int MAX_WINDOWS = 10;
 constexpr int TASKBAR_H = 44;
+constexpr int DESKTOPS = 4;
+
+// Boot screen (kernel/gui/bootsplash.cpp): kernel_main() reports each real init stage.
+bool boot_splash_begin();               // false when no VBE framebuffer: boot continues silently
+void boot_splash_step(const char* label);  // stage started
+void boot_splash_done(bool ok);         // stage finished
+void boot_splash_end();
 
 void desktop_run();  // initializes graphics/mouse and enters the desktop loop
 void desktop_open_app(AppId app);
@@ -42,9 +53,45 @@ void desktop_terminal_run(const char* cmd);
 void desktop_notify(const char* title, const char* body);
 bool desktop_take_screenshot(char* out_path, int cap);
 void desktop_request_exit_to_cli();
+// Keyboard shortcuts (rebindable from Settings > Keyboard).
+int desktop_shortcut_count();
+const char* desktop_shortcut_name(int i);
+int desktop_shortcut_key(int i);
+void desktop_shortcut_capture(int i);   // the next key combo pressed becomes this shortcut
+int desktop_shortcut_capturing();       // index being rebound, or -1
+void desktop_key_name(int key, char* out, int cap);
 
-// Shared app rendering & input callbacks (implemented in kernel/gui/apps.cpp).
+// Drag-and-drop: an app offers a file on mouse press; the desktop turns it into a drag after the
+// pointer moves and delivers it with app_drop() to the window it is released over.
+void desktop_offer_drag(const char* path);
+AppId desktop_focused_app();
+uint32_t desktop_autolock_minutes();       // 0 = never
+void desktop_set_autolock_minutes(uint32_t minutes);
+
+// Hooks used by the Alex assistant to drive real apps (kernel/gui/apps_user.cpp).
+const char* desktop_calc_sequence(const char* keys);           // returns the Calculator display
+void desktop_terminal_capture(const char* cmd, char* out, int cap);  // runs in Terminal, copies last output lines
+void desktop_open_browser_url(const char* url);
+
+// Alex assistant (kernel/gui/assistant.cpp): polls the host bridge at 10.0.2.2:8765.
+void alex_tick();  // call every desktop loop iteration; polling is rate-limited inside
+bool alex_online();
+const char* alex_badge();  // "Off", "Ready", "Active"
+void alex_draw(int cx, int cy, int cw, int ch);
+void alex_click(int rx, int ry, int cw, int ch);
+void alex_key(int key);
+
+// System Diagnostics (kernel/gui/diagnostics.cpp).
+void diag_sample();                     // bounded-history sampler; call every desktop loop iteration
+int diag_report(char* out, int cap);    // plain-text report (also the `diag` shell command)
+void audit_timeline(int x, int y, int w, int h, const char* filter, int skip);
+void diag_draw(int cx, int cy, int cw, int ch);
+void diag_click(int rx, int ry, int cw, int ch);
+void diag_key(int key);
+
+// Shared app rendering & input callbacks (implemented in kernel/gui/apps_user.cpp / apps_sys.cpp).
 void apps_init_state();
 void app_draw(const Window& win, int cx, int cy, int cw, int ch);
 void app_click(const Window& win, int rx, int ry, int cw, int ch, bool right_btn);
 void app_key(const Window& win, int key);
+void app_drop(const Window& win, const char* path);

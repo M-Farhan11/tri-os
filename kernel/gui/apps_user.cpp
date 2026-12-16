@@ -2,6 +2,7 @@
 #include "asmlib.h"
 #include "ata.h"
 #include "auth.h"
+#include "clipboard.h"
 #include "console.h"
 #include "elf.h"
 #include "keyboard.h"
@@ -307,6 +308,7 @@ void click_mypc(int rx, int ry, int cw, int ch) {
                 mypc.selected = idx;
                 shell_copy(mypc.new_name, sizeof(mypc.new_name), list[idx].short_name);
             }
+            if (!list[idx].f->is_dir) desktop_offer_drag(list[idx].f->name);
         }
     }
 }
@@ -844,11 +846,10 @@ void calc_press(char c) {
     }
     int val = 0;
     if (!calc_parse_i32(calc.display, val)) { shell_copy(calc.display, 32, "Err"); return; }
-    if (c == '+' || c == '-' || c == '*' || c == '/') {
-        calc.acc = val; calc.op = c; calc.reset_next = true;
-        return;
-    }
-    if (c == '=' && calc.op) {
+    bool is_op = (c == '+' || c == '-' || c == '*' || c == '/');
+    if (!is_op && c != '=') return;
+    // A pending operator is applied first, so "12*3+4=" evaluates left to right like a desk calculator.
+    if (calc.op && !(is_op && calc.reset_next)) {
         int res = 0, rem = 0;
         MathStatus st = MATH_OK;
         if (calc.op == '+') st = asm_add(calc.acc, val, &res);
@@ -862,7 +863,9 @@ void calc_press(char c) {
         uint32_t mag = res < 0 ? static_cast<uint32_t>(-static_cast<int64_t>(res)) : static_cast<uint32_t>(res);
         if (res < 0) calc.display[p++] = '-';
         ui_fmt_u(calc.display, p, 32, mag);
+        val = res;
     }
+    if (is_op) { calc.acc = val; calc.op = c; calc.reset_next = true; }
 }
 
 const char calc_keys[16] = {'7','8','9','/','4','5','6','*','1','2','3','-','C','0','=','+'};
@@ -924,6 +927,33 @@ void desktop_terminal_run(const char* cmd) {
     term_exec_cmd(cmd);
 }
 
+void desktop_terminal_capture(const char* cmd, char* out, int cap) {
+    int before = term.count;
+    desktop_terminal_run(cmd);
+    // Join the output lines the command produced (newest last) into one short summary.
+    int first = before + 1;  // line after the echoed prompt
+    if (term.count - first > TERM_LINES - 1) first = term.count - (TERM_LINES - 1);
+    int p = 0;
+    out[0] = '\0';
+    for (int n = first; n <= term.count; n++) {
+        const char* ln = term.lines[(n - 1) % TERM_LINES];
+        if (!ln[0] || ui_contains_ci(ln, "@trios:/")) continue;
+        if (p) ui_fmt_s(out, p, cap, "; ");
+        ui_fmt_s(out, p, cap, ln);
+    }
+}
+
+const char* desktop_calc_sequence(const char* keys) {
+    desktop_open_app(AppId::Calc);
+    for (int i = 0; keys && keys[i]; i++) calc_press(keys[i]);  // the same path as clicking the keypad
+    return calc.display;
+}
+
+void desktop_open_browser_url(const char* url) {
+    browser_load(br.tabs[br.active], url, true);
+    desktop_open_app(AppId::Browser);
+}
+
 void app_draw(const Window& win, int cx, int cy, int cw, int ch) {
     switch (win.app) {
         case AppId::MyPC:     draw_mypc(cx, cy, cw, ch); break;
@@ -931,6 +961,8 @@ void app_draw(const Window& win, int cx, int cy, int cw, int ch) {
         case AppId::Browser:  draw_browser(cx, cy, cw, ch); break;
         case AppId::Editor:   draw_editor(cx, cy, cw, ch); break;
         case AppId::Calc:     draw_calc(cx, cy, cw, ch); break;
+        case AppId::Assistant: alex_draw(cx, cy, cw, ch); break;
+        case AppId::Diagnostics: diag_draw(cx, cy, cw, ch); break;
         default: sys_app_draw(win, cx, cy, cw, ch); break;
     }
 }
@@ -943,21 +975,75 @@ void app_click(const Window& win, int rx, int ry, int cw, int ch, bool right_btn
         case AppId::Browser:  click_browser(rx, ry, cw, ch); break;
         case AppId::Editor:   click_editor(rx, ry, cw, ch); break;
         case AppId::Calc:     click_calc(rx, ry, cw, ch); break;
+        case AppId::Assistant: alex_click(rx, ry, cw, ch); break;
+        case AppId::Diagnostics: diag_click(rx, ry, cw, ch); break;
         default: sys_app_click(win, rx, ry, cw, ch, right_btn); break;
     }
 }
 
+// Text an app puts on the clipboard for Ctrl+C (nullptr = nothing to copy).
+const char* app_copy_text(AppId app, char* buf, int cap) {
+    switch (app) {
+        case AppId::Editor: return ed.text;
+        case AppId::Calc: return calc.display;
+        case AppId::Browser: return br.tabs[br.active].url;
+        case AppId::Terminal:
+            for (int n = term.count; n > 0 && n > term.count - TERM_LINES; n--) {
+                const char* ln = term.lines[(n - 1) % TERM_LINES];
+                if (ln[0] && !ui_contains_ci(ln, "@trios:/")) { shell_copy(buf, cap, ln); return buf; }
+            }
+            return nullptr;
+        case AppId::MyPC: {
+            FsEntryView list[FS_MAX_FILES];
+            int count = collect_dir_entries(list, FS_MAX_FILES);
+            return mypc.selected >= 0 && mypc.selected < count ? list[mypc.selected].f->name : nullptr;
+        }
+        default: return nullptr;
+    }
+}
+
 void app_key(const Window& win, int key) {
+    if (key == (KEY_CTRL | 'c')) {
+        char buf[CLIP_TEXT];
+        const char* s = app_copy_text(win.app, buf, sizeof(buf));
+        if (s && *s) { clip_copy(win.app, s); desktop_notify("Copied", s); }
+        return;
+    }
+    if (key == (KEY_CTRL | 'v')) {
+        // Paste = replay the text through the app's own key path, so every input box gets it.
+        const char* s = clip_paste(win.app);
+        for (int i = 0; s && s[i]; i++) {
+            if (s[i] >= ' ' && s[i] < 0x7F) app_key(win, s[i]);
+        }
+        return;
+    }
     switch (win.app) {
         case AppId::MyPC:     key_mypc(key); break;
         case AppId::Terminal: key_terminal(key); break;
         case AppId::Browser:  key_browser(key); break;
         case AppId::Editor:   key_editor(key); break;
+        case AppId::Assistant: alex_key(key); break;
+        case AppId::Diagnostics: diag_key(key); break;
         case AppId::Calc:
             if (key == '\n') calc_press('=');
             else if (key == '\b') calc_press('C');
             else calc_press(static_cast<char>(key));
             break;
         default: sys_app_key(win, key); break;
+    }
+}
+
+void app_drop(const Window& win, const char* path) {
+    switch (win.app) {
+        case AppId::Editor: desktop_open_editor_file(path); break;
+        case AppId::ImageViewer:
+            if (ends_with_ci(path, ".bmp")) desktop_open_image_file(path);
+            else desktop_notify("Image Viewer", "Only .bmp images can be opened");
+            break;
+        case AppId::Terminal:
+        case AppId::Assistant:
+            for (int i = 0; path[i]; i++) app_key(win, path[i]);  // drop inserts the path as text
+            break;
+        default: desktop_notify("Drop not supported", path); break;
     }
 }

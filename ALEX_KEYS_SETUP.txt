@@ -1,0 +1,47 @@
+TriOS "Alex" assistant: API key setup
+=====================================
+
+1. Put your keys in the file named  .env  in the repository root
+   (D:\Workspace\Projects\trios\.env). It already contains:
+
+       GEMINI_API_KEY=
+       GROQ_API_KEY=
+       ALEX_USER_NAME=
+
+   Paste each key right after the = sign, no quotes, no spaces:
+
+       GEMINI_API_KEY=AIza...your key...
+       GROQ_API_KEY=gsk_...your key...
+
+   Get the keys here:
+       Gemini: https://aistudio.google.com/apikey
+       Groq:   https://console.groq.com/keys
+
+   One key is enough. Groq is tried first (fastest, ~1 s), then Gemini, then simple local rules
+   (so Alex still opens apps and runs safe commands with no key at all). ALEX_PRIMARY=gemini swaps the order.
+   Voice input (speech-to-text) uses Groq Whisper, or Gemini if Groq fails.
+   Keys in .env always win over old keys saved in Windows environment variables.
+
+2. .env is in .gitignore. Never commit it, never paste keys into kernel/ or the disk image.
+   The keys are read only by the host bridge program, never by TriOS itself.
+
+3. Optional: microphone support (voice input)
+       python -m pip install sounddevice numpy
+
+4. Run it (two terminals):
+       Terminal 1:  python tools/alex_bridge.py          (type prompts here, or press Enter to talk)
+                    python tools/alex_bridge.py --wake   (hands-free: say "Hey Alex ...")
+       Terminal 2:  make run                             (MSYS2 UCRT64; see CLAUDE.md for PowerShell)
+
+   TriOS reaches the bridge at 10.0.2.2:8765 (QEMU user networking maps that to this PC's
+   127.0.0.1:8765). The bridge listens on 127.0.0.1 only, so nothing on your network can use it.
+
+5. In TriOS: log in, click the "Alex" pill on the taskbar (or Ctrl+Alt+A).
+   The status strip under the pill is grey when the bridge is off and accent-coloured when ready.
+   Commands that change state (anything outside the read-only list) show an Allow / Deny bar first,
+   and every action is written to system/audit.log.
+
+6. Model names can be overridden in .env if a model is retired:
+       ALEX_GEMINI_MODEL=gemini-3.5-flash-lite
+       ALEX_GROQ_MODEL=qwen/qwen3.8-27b
+       ALEX_STT_MODEL=whisper-large-v3-turbo

@@ -1,3 +1,4 @@
+#include "kstat.h"
 #include "keyboard.h"
 #include <stdint.h>
 #include "cpu.h"
@@ -22,7 +23,9 @@ constexpr uint32_t BUFFER_SIZE = 128;
 volatile int buffer[BUFFER_SIZE];
 volatile uint32_t head, tail;
 
-bool shift, caps, extended;
+bool shift, caps, extended, ctrl, alt;
+
+int mods() { return (ctrl ? KEY_CTRL : 0) | (alt ? KEY_ALT : 0); }
 
 void push_key(int key) {
     uint32_t next = (head + 1) % BUFFER_SIZE;
@@ -66,10 +69,18 @@ void on_key() {
 
     if (extended) {
         extended = false;
+        if (code == 0x1D) { ctrl = !released; return; }  // right Ctrl
+        if (code == 0x38) { alt = !released; return; }   // right Alt (AltGr)
+        if (code == 0x5B || code == 0x5C) {               // Windows / Super key
+            if (!released) push_key(KEY_SUPER);
+            return;
+        }
         int key = released ? 0 : translate_extended(code);
-        if (key) push_key(key);
+        if (key) push_key(key | mods());
         return;
     }
+    if (code == 0x1D) { ctrl = !released; return; }  // left Ctrl
+    if (code == 0x38) { alt = !released; return; }   // left Alt
     if (code == LEFT_SHIFT || code == RIGHT_SHIFT) {
         shift = !released;
         return;
@@ -77,6 +88,10 @@ void on_key() {
     if (released) return;
     if (code == CAPS_LOCK) {
         caps = !caps;
+        return;
+    }
+    if (mods() && code < sizeof(normal) - 1 && normal[code]) {
+        push_key(normal[code] | mods());
         return;
     }
     int key = translate(code);
@@ -101,7 +116,7 @@ int keyboard_read() {
     for (;;) {
         cpu_disable_interrupts();  // no key may arrive between check and sleep
         if (head != tail) break;
-        cpu_wait();
+        kstat_idle_wait(cpu_wait);
     }
     int key = buffer[tail];
     tail = (tail + 1) % BUFFER_SIZE;

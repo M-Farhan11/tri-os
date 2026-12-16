@@ -1,3 +1,4 @@
+#include "kstat.h"
 #include "ata.h"
 #include "cpu.h"
 #include "ports.h"
@@ -92,7 +93,8 @@ void ata_init() {
 bool ata_ready() { return ready; }
 uint32_t ata_sector_count() { return total_sectors; }
 
-bool ata_read(uint32_t lba, void* buffer) {
+namespace {
+bool read_sector(uint32_t lba, void* buffer) {
     if (!ready || !buffer || lba >= total_sectors) return false;
     InterruptLock lock;
     if (!wait_not_busy()) return false;
@@ -106,7 +108,7 @@ bool ata_read(uint32_t lba, void* buffer) {
     return true;
 }
 
-bool ata_write(uint32_t lba, const void* buffer) {
+bool write_sector(uint32_t lba, const void* buffer) {
     if (!ready || !buffer || lba >= total_sectors) return false;
     InterruptLock lock;
     if (!wait_not_busy()) return false;
@@ -119,4 +121,18 @@ bool ata_write(uint32_t lba, const void* buffer) {
     for (int i = 0; i < 256; i++) outw(ATA_DATA, words[i]);
     outb(ATA_COMMAND, CMD_CACHE_FLUSH);
     return wait_not_busy();
+}
+}  // namespace
+
+// Count every transfer and every device/timeout error for System Diagnostics.
+bool ata_read(uint32_t lba, void* buffer) {
+    bool ok = read_sector(lba, buffer);
+    if (ok) kstats.ata_reads++; else if (ready) kstats.ata_errors++;
+    return ok;
+}
+
+bool ata_write(uint32_t lba, const void* buffer) {
+    bool ok = write_sector(lba, buffer);
+    if (ok) kstats.ata_writes++; else if (ready) kstats.ata_errors++;
+    return ok;
 }

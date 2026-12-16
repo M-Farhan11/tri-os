@@ -1,7 +1,7 @@
 # TriOS Comprehensive Developer Handoff (`HANDOFF.md`)
 
 > **Audience:** Hamza Ali, Akif Naveed, Farhan (M-Farhan11), and any Cloud/CLI coding agent resuming development on **TriOS**.  
-> **Rule:** Never break `main`. Every change must keep `make clean && make && make test` passing (**34/34 tests**) with `0` compiler warnings (`-Wall -Wextra -fstack-protector-strong`).
+> **Rule:** Never break `main`. Every change must keep `make clean && make && make test` passing (**37/37 tests**) with `0` compiler warnings (`-Wall -Wextra -fstack-protector-strong`).
 
 ---
 
@@ -9,8 +9,9 @@
 - **Repository:** `https://github.com/M-Farhan11/tri-os.git`
 - **Branch / Latest Code Commit:** `main` @ `c82c83a` (`Complete virtual OS hardening, UI polish, Image Viewer, viva docs, 34/34 tests`)
 - **Current Milestone:** Virtual Desktop OS semester-project release **complete & verified** on QEMU (`qemu-system-i386`).
-- **Build Health:** `0` warnings, `0` errors; `build/kernel.bin` = **`168,500` bytes** out of **`458,752` bytes** maximum allowed (`~290 KB` headroom remaining).
-- **Test Health:** **34/34 automated QEMU + QMP tests PASS** (`make test`, exit code `0`).
+- **Build Health:** `0` warnings, `0` errors; `build/kernel.bin` = **`258,664` bytes** out of **`458,752` bytes** maximum allowed (`~290 KB` headroom remaining).
+- **Test Health:** **37/37 automated QEMU + QMP tests PASS** (`make test`) + **13/13** Alex bridge unit tests.
+- **V3 work (branch `feat/alex-assistant`):** Alex assistant, boot splash, Diagnostics, Security Center rewrite, measured boot/FIM/firewall, priority scheduling, shortcuts/snapping/virtual desktops/clipboard/drag-and-drop. Feature states: [plan.md](plan.md) §6b; threat models: [SECURITY.md](SECURITY.md); tests: [TESTING.md](TESTING.md); roadmap: [ROADMAP.md](ROADMAP.md).
 - **Target Execution Model:** Pure virtual QEMU machine (`qemu-system-i386`, `-vga std`, PS/2 kbd/mouse, Primary ATA PIO IDE, Intel `82540EM` `e1000` SLIRP NIC); physical bare-metal hardware is explicitly out of scope for this semester project.
 
 ---
@@ -69,17 +70,19 @@ Always invoke MSYS2 Bash with UCRT64 + `/usr/bin` on `PATH`:
 
 1. **Ring-3 Stack Protector Rule:** Never remove `gnu::no_stack_protector` from `.user_text` stubs (`user_sys3`, `userdemo_program`, `userfault_program` in [kernel/shell/commands_tasks.cpp](kernel/shell/commands_tasks.cpp)), and never emit references to `__stack_chk_guard` in Ring-3 code — `.data` is `U=0` (`supervisor-only`), so Ring-3 reading `__stack_chk_guard` triggers `#PF` immediately.
 2. **ACL Hex Constants vs C Octal:** In `TRFS v2` (`ramfs.cpp`), owner R/W bits live in the high nibble (`0x40`/`0x20`) and other R/W bits in the low nibble (`0x04`/`0x02`). Always pass `FS_MODE_DEFAULT` (`0x64`), `FS_MODE_PUBLIC` (`0x66`), or `FS_MODE_PRIVATE` (`0x60`) — **never** C octal literals (`060` = `0x30`, `064` = `0x34`).
-3. **448 KB Kernel Cap (`MAX_KERNEL_BYTES = 458752`):** Currently `168,500` bytes. If adding heavy assets, AI speech buffers, or TLS code, either keep them out-of-kernel (Host Bridge / `.elf` apps on `TRFS v2` disk) or upgrade `stage2.asm` to read chunks directly above `1 MB`.
+3. **448 KB Kernel Cap (`MAX_KERNEL_BYTES = 458752`):** Currently `258,664` bytes. If adding heavy assets, AI speech buffers, or TLS code, either keep them out-of-kernel (Host Bridge / `.elf` apps on `TRFS v2` disk) or upgrade `stage2.asm` to read chunks directly above `1 MB`.
 4. **No TLS / HTTPS (`SEC-14`):** `net_http_get()` in `kernel/net/net.cpp` only implements plaintext HTTP/1.x over TCP. `https://` URLs return `HttpStatus::TlsUnsupported`.
 5. **No 64-bit Division/Modulo (`/` or `%`) or SSE/FPU in C++ Kernel Code:** `Makefile` uses `-mgeneral-regs-only` without linking `libgcc`; use 32-bit math, bitshifts, or `asmlib`.
 6. **PS/2 Numpad & Non-US Keyboards:** `keyboard.cpp` handles Set 1 US QWERTY; extended numpad digits are ignored.
+9. **Ephemeral TCP ports:** `net_http_get` uses a rolling local port; reusing a port within one tick made SLIRP drop the second SYN (Alex ack bug).
+10. **Integrity manifest:** `make` stamps LBA 1000 via `tools/manifest.py` using `llvm-nm` for `__data_start`; editing `stage2.bin`/`kernel.bin` after the build makes `integrity` report MISMATCH (by design).
 7. **Dual-Screen Buffer / Frame Timing:** Any code waiting on `"desktop: fb ready"` via serial relies on `desktop_run()` calling `render_all(); fb_present();` **before** writing `"desktop: fb ready\n"` so QMP `screendump` never captures a half-blitted frame.
 8. **Git Policy (`CLAUDE.md`):** Never force-push and never add AI attribution trailers (`Co-Authored-By`, etc.) to commits.
 
 ---
 
 ## 6. Pending Work & Next Recommended Tasks
-1. **Build "Alex" Voice AI Assistant (Gemini Primary + Groq Fallback):** See complete phased blueprint in [ai_assistant.md](ai_assistant.md).
+1. **Alex is built** (see [ai_assistant.md](ai_assistant.md), keys: [ALEX_KEYS_SETUP.txt](ALEX_KEYS_SETUP.txt)). Run `python tools/alex_bridge.py` beside `make run`. Next: the PLANNED rows in [plan.md](plan.md) §6b.
 2. **Optional TLS 1.2/1.3 Milestone:** Integrate BearSSL/mbedTLS + `csprng_bytes()` + X.509 root bundle for real HTTPS inside Browser (or offload HTTPS via QEMU Host Bridge).
 3. **Additional QMP GUI Click Tests:** Extend `tests/run_tests.py` to click through `My PC` file creation/navigation, `Settings` Dark/Light & Accent switches, and `Browser` HTTP fetches against a local Python `http.server` in test teardown.
 4. **Per-Process ELF32 Heap / IPC Syscalls:** Add `SYS_SBRK` / `SYS_WAITPID` if deploying standalone multi-page Ring-3 GUI applications.

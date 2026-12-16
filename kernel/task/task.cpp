@@ -1,4 +1,5 @@
 // Round-robin scheduler. The context switch itself is kernel/arch/switch.asm.
+#include "kstat.h"
 #include "task.h"
 #include "cpu.h"
 #include "elf.h"
@@ -43,6 +44,8 @@ void schedule() {
         int next = (current + i) % MAX_TASKS;
         if (!can_run(tasks[next])) continue;
         current = next;
+        kstats.ctx_switches++;
+        tasks[next].slice_left = tasks[next].priority ? tasks[next].priority : 1;
         uint32_t target_pd = tasks[next].pd_phys ? tasks[next].pd_phys : vmm_directory_phys();
         if (cpu_read_cr3() != target_pd) vmm_switch_directory(target_pd);
         if (tasks[next].kstack_top) tss_set_stack(tasks[next].kstack_top);
@@ -124,6 +127,9 @@ int task_start(const char* name, void (*entry)()) {
     task.kstack_top = reinterpret_cast<uint32_t>(stack + STACK_WORDS);
     task.esp = reinterpret_cast<uint32_t>(top);
     task.entry = entry;
+    task.parent = static_cast<uint8_t>(current);
+    task.start_tick = timer_ticks();
+    task.priority = 1;
     task.state = TaskState::Ready;
     return id;
 }
@@ -180,6 +186,9 @@ int task_start_user_elf(const char* name, void (*entry)(), uint32_t pd_phys) {
     task.user_mode = true;
     task.esp = reinterpret_cast<uint32_t>(top);
     task.entry = entry;
+    task.parent = static_cast<uint8_t>(current);
+    task.start_tick = timer_ticks();
+    task.priority = 1;
     task.state = TaskState::Ready;
     return id;
 }
@@ -223,6 +232,20 @@ const Task* task_slot(int id) {
 }
 
 void task_on_tick() {
+    kstats.ticks++;
+    if (kstats.idle) kstats.idle_ticks++;
     tasks[current].ticks_used++;
+    // Priority = time slice: a priority-3 task keeps the CPU for 3 ticks before round robin moves on.
+    if (tasks[current].slice_left > 1 && tasks[current].state == TaskState::Ready) {
+        tasks[current].slice_left--;
+        return;
+    }
     schedule();
+}
+
+bool task_set_priority(int id, uint8_t priority) {
+    if (id < 0 || id >= MAX_TASKS || tasks[id].state == TaskState::Free || priority < 1 || priority > 4) return false;
+    InterruptLock lock;
+    tasks[id].priority = priority;
+    return true;
 }

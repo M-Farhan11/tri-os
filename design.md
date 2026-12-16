@@ -75,8 +75,9 @@ All colors are **32-bit `0xAARRGGBB` ARGB** integers defined in `dark_theme` and
 - **Desktop Work Area:** `x: 0..1024`, `y: 0..724` (`fb_height() - TASKBAR_H`).
 - **Desktop Icon Grid:** Column stride `92 px`, row stride `96 px`, starting at `(20, 20)` (`6` rows per column), `32×32` icons inside `82×76` hover/selection boxes.
 - **Taskbar (`TASKBAR_H = 44 px`, `y: 724..768`):**
-  - Left zone: `Start` (`82×30` at `x=8`, 4-pane logo + `"  Start"`), `Search` (`72×30` at `x=96`), `5` Pinned Quick-Launch icons (`32×30`, step `36 px` at `x=176`: `My PC`, `Terminal`, `Browser`, `Settings`, `Image Viewer`).
-  - Center zone: Running app pills (`88×30`, step `92 px`), displaying a **`3 px` `t.accent` bottom underline** on the focused window and **`2 px` `t.text_muted`** underline on open unfocused/minimized windows.
+  - Left zone: `Start` (`82×30` at `x=8`, 4-pane logo + `"  Start"`), `Search` (`72×30` at `x=96`), **Alex pill** (`72×30` at `x=176`, `IconId::Assistant` + `"Alex"`, `2 px` status strip at `y+34`: `t.text_muted` bridge offline, `t.accent` ready, `t.success` listening/working), `5` Pinned Quick-Launch icons (`32×30`, step `36 px` at `x=256` (`PINNED_X`): `My PC`, `Terminal`, `Browser`, `Settings`, `Image Viewer`).
+  - Center zone: Running app pills for the **current virtual desktop only** (`80×30`, step `84 px`, ending at `PILLS_END = 702`), displaying a **`3 px` `t.accent` bottom underline** on the focused window and **`2 px` `t.text_muted`** underline on open unfocused/minimized windows.
+  - Desktop switcher: `Desk N` button (`60×30` at `x=708`); click cycles desktops `1..4` (`DESKTOPS = 4`).
   - Right System Tray (`x=772..1016`): `Net` (`28×30`), `Audio` (`28×30`), `Screenshot` camera (`28×30`), `Bell + Unread Counter` (`36×30`), `RTC Clock` (`106×30`, `HH:MM`).
 
 ### Window Anatomy (`kernel/gui/desktop.cpp`)
@@ -84,12 +85,15 @@ All colors are **32-bit `0xAARRGGBB` ARGB** integers defined in `dark_theme` and
 - **Frame:** `4 px` rounded rect (`t.surface`), `1 px` border (`t.border_focus` if top Z-order, else `t.border`).
 - **Titlebar (`TITLE_H = 28 px`):** Left `16×16` app icon (`+8, +6`), title (`+30, +6`), right-aligned window buttons (`24×20` step `28 px`: `_` Minimize, `[]` Maximize/Restore, `X` Close in `danger`).
 - **Client Clip Rect:** `(w.x + 1, w.y + 29, w.w - 2, w.h - 30)` enforced via `gfx_set_clip()` before invoking `app_draw()`.
+- **Snapping:** Releasing a titlebar drag at the left/right screen edge snaps to that half (`512×724`); at the top edge it maximizes. Dragging a snapped window restores its floating size under the pointer. `Alt+Left/Right/Up/Down` do the same from the keyboard.
 - **Resize Grip:** `16×16` hit zone at bottom-right with 3 diagonal grip dots (`min 320×220`, clamped inside screen above taskbar).
 
 ### Overlay Panels
-- **Start Menu (`390×468`, above Start button):** `48 px` user profile banner (`User` icon, username, `Admin`/`Standard User`, `Lock`, `Logout`), 2-column app launcher grid (`178×34` tiles), `3` recent app pills, `46 px` power strip (`Recovery`, `Restart`, `Power Off`).
+- **Start Menu (`390×468`, above Start button):** `48 px` user profile banner (`User` icon, username, `Admin`/`Standard User`, `Lock`, `Logout`), 2-column app launcher grid (`178×30` tiles, row stride `START_ROW = 34`, 7 rows for 13 apps), `3` recent app pills, `46 px` power strip (`Recovery`, `Restart`, `Power Off`).
 - **Global Search (`440×340`):** Live case-insensitive filter across Apps, `TRFS v2` files/dirs, Settings tabs, and Shell commands.
 - **Notification Center (`300×280`) & RTC Calendar (`220×120`):** Anchored cleanly bottom-right above Tray (`fb_height() - TASKBAR_H - h - 6`).
+- **Clipboard History (`380×300`, centered above taskbar, `Ctrl+Alt+V`):** up to 6 entries as `ui_btn` rows (click = copy again), privacy note in `t.text_muted`, retention `Off / 5 / 10`, `Clear` (`danger`).
+- **Drag ghost:** `t.surface` at alpha `220` with `t.border_focus` outline, `File` icon + file name, offset `(+14, +10)` from the cursor.
 - **Desktop Context Menu (`160×186`):** 6 items (`Open My PC`, `Open Terminal`, `New Folder`, `Take Screenshot`, `Personalize`, `Lock Screen`), clamped inside viewport bounds.
 
 ### Login & Lock Screens
@@ -103,12 +107,18 @@ All colors are **32-bit `0xAARRGGBB` ARGB** integers defined in `dark_theme` and
 - **Terminal (`680×420`):** Top quick-command chips (`ls`, `mem`, `ps`, `net`, `dmesg`, `sectest`, `help`, `68×22` step `72`) + `^`/`v` scroll -> dark `#0B101B` log viewport with `ui_scrollbar` and `#38BDF8` cyan command prompts -> `<user>@trios:/<cwd>$ ` input box + `Run` / `Clear`. Supports `Up`/`Down` history and `Tab` completion.
 - **Browser (`760×480`):** Tab strip (`+`, `Home`, `x`) -> `< > Rel [URL] Go BM Save Hist` -> Viewport (`about:home` Start Page OR scrolled text/HTML-stripped page with `ui_scrollbar`) -> Bottom bar (`Bookmarks`, `Clear Data`, `[LOCAL]` / `[HTTP]` / `[HTTPS N/A]` protocol indicator, status text, `^`/`v` scroll).
 - **Image Viewer (`580×420`):** Path box + `Open` + `Capture Screen` -> centered BMP canvas scaling uncompressed 24-bit `.bmp` cleanly (`3×`/`2×`/fit) -> `WxH 24bpp BMP` footer.
-- **Future AI Assistant "Alex" (Must Follow This Spec):** Reuse `Theme`, `ui_btn`, `ui_box`, `ui_scrollbar`, `IconId::Assistant`, Taskbar tray/pill slot, and explicit `[GEMINI]` / `[GROQ]` / `[LOCAL]` provider badges matching `[LOCAL]`/`[HTTP]` pill grammar (see [ai_assistant.md](ai_assistant.md)).
+- **Alex (`540×400`):** Header (`IconId::Assistant`, bridge status text, `[GEMINI]` / `[GROQ]` / `[LOCAL]` provider badge in the `[HTTP]` pill grammar, `Listen` primary button) -> transcript (user lines `t.accent`, Alex lines `t.text`, action lines `t.text_muted`, errors `t.danger`) with `ui_scrollbar` -> approval bar for non-read-only commands (`Run: <cmd>` + `Allow` primary / `Deny` danger) -> `ui_box` input + `Send`. See [ai_assistant.md](ai_assistant.md).
+- **System Diagnostics (`780×520`):** Left tab rail (`116×24` `ui_btn`, step `28`: Overview, Processes, Hardware, Storage, Network, Kernel, Security, Report) -> Overview: four metric tiles with 60-sample sparklines in `t.accent`, refresh `1s / 2s / 5s` -> Processes table with `-`/`+` priority and `End Task` (`danger`). Unsupported metrics print `N/A`, never `0`.
+- **Security Center (`780×520`):** Same tab rail (Overview, Integrity, Firewall, Events, Accounts, Roadmap). Each control is a row: name (`t.text`), status pill (`128×20`, `t.surface_alt` fill, border+text `t.success` ACTIVE / `t.danger` ALERT / `t.warning` OFF / `t.text_muted` NOT IMPLEMENTED), detail (`t.text_muted`). Row stride `26 px`.
+- **Settings (`700×520`) → Keyboard:** shortcut table (name, current combo, `Change` `72×22`, row stride `24`); `Change` captures the next combo with a modifier, `Esc` cancels.
+
+### Boot Splash (`kernel/gui/bootsplash.cpp`)
+- Vertical gradient `t.bg_top -> t.bg_bottom`, 4-pane TriOS mark (accent / success / warning / danger), `TriOS` in `2×` font, version line in `t.text_muted`, `ui_bar` progress (one step per real init stage, no timers), stage log lines prefixed `[  OK  ]` (`t.success`), `[ FAIL ]` (`t.danger`), `[  ..  ]` (`t.text_muted`).
 
 ---
 
 ## 7. Verification Floor for UI Changes
 
 1. Build cleanly with zero warnings (`make clean && make`, `build/kernel.bin` <= `458,752` B).
-2. Run all automated tests (`make test`: `34/34` pass, including `test_desktop_gui_boot_and_login` and `test_desktop_apps_and_recovery_security`).
+2. Run all automated tests (`make test`: all tests pass, including `test_desktop_gui_boot_and_login` and `test_desktop_apps_and_recovery_security`).
 3. Visually inspect captured `1024×768` QMP `screendump` PNGs whenever layout, typography, or icon coordinates change to confirm zero clipping, zero overlap, full frame blit before `"desktop: fb ready"`, and `>= 4.5:1` contrast in both Light & Dark themes.

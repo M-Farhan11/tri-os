@@ -1,6 +1,7 @@
 #include "net.h"
 #include "asmlib.h"
 #include "e1000.h"
+#include "firewall.h"
 #include "shell.h"
 #include "timer.h"
 
@@ -87,7 +88,7 @@ struct TcpConn {
     uint32_t remote_ip;
     uint16_t local_port, remote_port;
     uint32_t seq, ack;
-    bool syn_acked, fin_seen;
+    bool syn_acked, fin_seen, reset;  // reset: peer sent RST (port closed), fail fast
     char* rx_buf;
     int rx_cap, rx_len;
 } tcp_conn = {};
@@ -187,6 +188,11 @@ bool resolve_next_hop(uint32_t dst_ip, uint8_t out_mac[6]) {
 bool send_ipv4(uint32_t dst_ip, uint8_t proto, const void* payload, int plen, bool bcast = false) {
     if (plen + static_cast<int>(sizeof(EthHeader) + sizeof(IpHeader)) > 1514) return false;
     uint8_t dst_mac[6];
+    if (!bcast) {
+        uint16_t dport = (proto == IP_TCP || proto == IP_UDP) && plen >= 4
+            ? static_cast<uint16_t>((static_cast<const uint8_t*>(payload)[2] << 8) | static_cast<const uint8_t*>(payload)[3]) : 0;
+        if (!fw_check(false, proto, dst_ip, dport)) return false;
+    }
     if (bcast) memset(dst_mac, 0xFF, 6);
     else if (!resolve_next_hop(dst_ip, dst_mac)) return false;
 
@@ -271,6 +277,9 @@ void handle_ipv4(const uint8_t* pkt, int len) {
     const uint8_t* pay = pkt + ihl;
     int plen = total - ihl;
     uint32_t src_ip = bswap32(ip->src);
+    uint16_t sport = (ip->proto == IP_TCP || ip->proto == IP_UDP) && plen >= 4
+        ? static_cast<uint16_t>((pay[0] << 8) | pay[1]) : 0;
+    if (!fw_check(true, ip->proto, src_ip, sport)) return;
 
     if (ip->proto == IP_ICMP && plen >= static_cast<int>(sizeof(IcmpHeader))) {
         const IcmpHeader* ic = reinterpret_cast<const IcmpHeader*>(pay);
@@ -296,6 +305,7 @@ void handle_ipv4(const uint8_t* pkt, int len) {
         const uint8_t* data = pay + thl;
         int dlen = plen - thl;
 
+        if (tcp->flags & 0x04) { tcp_conn.reset = true; return; }  // RST
         if ((tcp->flags & 0x12) == 0x12 && !tcp_conn.syn_acked) {  // SYN+ACK
             tcp_conn.ack = bswap32(tcp->seq) + 1;
             tcp_conn.syn_acked = true;
@@ -329,6 +339,7 @@ uint32_t make_ip(uint8_t a, uint8_t b, uint8_t c, uint8_t d) {
 
 void net_init() {
     stats = {};
+    fw_load();
     if (!e1000_init()) return;
     stats.nic_ready = true;
     stats.link_up = e1000_link_up();
@@ -536,18 +547,23 @@ HttpStatus net_http_get(const char* url, char* out, int cap, int* out_len) {
     tcp_conn = {};
     tcp_conn.active = true;
     tcp_conn.remote_ip = ip;
-    tcp_conn.local_port = static_cast<uint16_t>(49152 + (timer_ticks() & 0x3FF));
+    // Rolling ephemeral port: two requests in the same tick must not reuse a 4-tuple the host
+    // (SLIRP) still holds in FIN/TIME_WAIT, or the second SYN is silently dropped.
+    static uint16_t next_port = 0;
+    next_port = static_cast<uint16_t>((next_port + 1 + (timer_ticks() & 7)) & 0x3FFF);
+    tcp_conn.local_port = static_cast<uint16_t>(49152 + next_port);
     tcp_conn.remote_port = port;
     tcp_conn.seq = 0x1000 + timer_ticks();
     tcp_conn.rx_buf = out;
     tcp_conn.rx_cap = cap;
     out[0] = '\0';
 
+    fw_note_connect(ip, port);
     if (!send_tcp(0x02)) { tcp_conn.active = false; return HttpStatus::ConnectFailed; }  // SYN
     tcp_conn.seq++;
 
     uint32_t end = timer_ticks() + 200;
-    while (static_cast<int32_t>(timer_ticks() - end) < 0 && !tcp_conn.syn_acked) net_poll();
+    while (static_cast<int32_t>(timer_ticks() - end) < 0 && !tcp_conn.syn_acked && !tcp_conn.reset) net_poll();
     if (!tcp_conn.syn_acked) { tcp_conn.active = false; return HttpStatus::ConnectFailed; }
 
     char req[256];
@@ -565,7 +581,7 @@ HttpStatus net_http_get(const char* url, char* out, int cap, int* out_len) {
     tcp_conn.seq += static_cast<uint32_t>(rlen);
 
     end = timer_ticks() + 250;
-    while (static_cast<int32_t>(timer_ticks() - end) < 0 && !tcp_conn.fin_seen &&
+    while (static_cast<int32_t>(timer_ticks() - end) < 0 && !tcp_conn.fin_seen && !tcp_conn.reset &&
            tcp_conn.rx_len < cap - 1) {
         net_poll();
     }

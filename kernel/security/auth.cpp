@@ -1,3 +1,4 @@
+#include "kstat.h"
 #include "auth.h"
 #include "asmlib.h"
 #include "ramfs.h"
@@ -122,6 +123,7 @@ void auth_init() {
 LoginResult auth_login(const char* username, const char* password, uint32_t* out_wait_sec) {
     int idx = find_user(username);
     if (idx < 0 || !password) {
+        kstats.login_fail++;
         audit_log("LOGIN_FAIL", username ? username : "(null)");
         return LoginResult::BadCredentials;
     }
@@ -146,6 +148,7 @@ LoginResult auth_login(const char* username, const char* password, uint32_t* out
             return LoginResult::Throttled;
         }
         save_users();
+        kstats.login_fail++;
         audit_log("LOGIN_FAIL", u.username);
         return LoginResult::BadCredentials;
     }
@@ -156,6 +159,7 @@ LoginResult auth_login(const char* username, const char* password, uint32_t* out
     logged_in = true;
     locked = false;
     save_users();
+    kstats.login_ok++;
     audit_log("LOGIN_OK", u.username);
     return LoginResult::Ok;
 }

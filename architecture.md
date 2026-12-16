@@ -77,6 +77,7 @@ TriOS is organized as a **strict bottom-up layered monolithic 32-bit x86 operati
 ```text
 Disk LBA 0..8         : Stage 1 + Stage 2 Bootloader
 Disk LBA 9..~340      : Kernel Binary (padded inside 2 MB disk image)
+Disk LBA 1000        : Integrity manifest "TRMF" (SHA-256 of stage 2 sectors + kernel read-only region), written by tools/manifest.py
 Disk LBA 1024         : TRFS v2 Superblock (magic "TRFS", version 2, entry count, sync CRC/seq)
 Disk LBA 1025..1034   : Directory Table (64 x DiskEntry: name[48], size, start_lba, is_dir, owner_uid, mode, mtime)
 Disk LBA 1035..4095   : Contiguous 512-byte sector payloads (written sequentially with pre-write NoSpace check)
@@ -129,3 +130,11 @@ Click Tray Camera Icon -> desktop_take_screenshot(path, cap):
 - **Tasks & ELF (`task.h`, `elf.h`):** `task_start()`, `task_start_user()`, `task_start_user_elf()`, `task_kill(id)`, `task_sleep(ticks)`, `elf_exec(file, &tid)`
 - **Networking (`net.h`, `e1000.h`):** `net_init()`, `net_poll()`, `net_dhcp()`, `net_ping(ip, &rtt)`, `net_dns_resolve(host, &ip)`, `net_http_get(url, out, cap, &len)`, `net_stats()`
 - **Graphics & Desktop (`fb.h`, `gfx.h`, `desktop.h`, `rtc.h`, `audio.h`, `mouse.h`):** `fb_init()`, `fb_present()`, `gfx_theme()`, `gfx_set_dark()`, `gfx_set_accent()`, `gfx_set_wallpaper()`, `desktop_open_app(id)`, `desktop_open_editor_file(p)`, `desktop_open_image_file(p)`, `desktop_open_mypc_dir(p)`, `desktop_terminal_run(cmd)`, `desktop_take_screenshot()`, `desktop_notify(title, body)`
+- **Observability (`kstat.h`):** global `kstats` counters (per-IRQ, syscalls, user faults, context switches, ticks/idle ticks, ATA reads/writes/errors, ACL denials, logins, firewall drops, FIM violations, Alex actions); `kstat_idle_wait(cpu_wait)` marks idle time for the CPU-load ratio. `pci_enumerate(out, cap)`.
+- **Scheduling:** `task_set_priority(id, 1..4)` — priority = timer ticks per turn (weighted round-robin); `Task::parent`, `Task::start_tick`.
+- **Integrity (`integrity.h`):** `integrity_boot()`, `integrity_verify()`, `integrity_last()`, `fim_baseline()` (admin), `fim_scan()`, `fim_last()`.
+- **Firewall (`firewall.h`):** `fw_check(inbound, proto, ip, port)` (called by `send_ipv4`/`handle_ipv4`), `fw_add(rule)`, `fw_remove(i)`, `fw_set_enabled(b)` (admin, audited, persisted to `system/firewall.rules`), `fw_rule(i)`, `fw_events(out, cap)`, `fw_note_connect(ip, port)`, `fw_load()`.
+- **Clipboard (`clipboard.h`):** `clip_copy(owner, text)` / `clip_paste(requester)` (focused app only), `clip_history_*`, `clip_set_retention(0|5|10)`, `clip_tick()` (30 s expiry of secret-looking text).
+- **Desktop services (`desktop.h`):** `desktop_shortcut_*` (rebindable table), `desktop_key_name()`, `desktop_offer_drag(path)` → `app_drop(win, path)`, `desktop_focused_app()`, `desktop_autolock_minutes()`/`desktop_set_autolock_minutes()`, `boot_splash_begin/step/done/end()`, `audit_timeline(...)`.
+- **Alex (`desktop.h`, `kernel/gui/assistant.cpp`):** `alex_tick()` polls `GET http://10.0.2.2:8765/next?user=` (400 ms online, 5 s offline); plan lines `ID=`, `PROVIDER=`, `STATE=`, `KEYS=`, `HEARD=`, `ACT=op:arg`, `SAY=`; result returned with `/ack?id=&ok=&res=`. Ops: `open_app`, `calc_seq`, `terminal_run` (read-only allowlist, else Allow/Deny), `mypc_open`, `browser_open`, `settings_display`, `screenshot`, `sys_status`, `lock_screen`. Host side: `tools/alex_bridge.py` (Gemini → Groq → local rules, Whisper STT, OS TTS).
+- **Keyboard (`keyboard.h`):** `KEY_CTRL` / `KEY_ALT` flags OR-ed onto keys, `KEY_SUPER`.

@@ -4,3 +4,7 @@ __pycache__/
 .vscode/
 .idea/
 .claude/
+
+# Alex host bridge secrets (never commit)
+.env
+.venv-alex/

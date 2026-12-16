@@ -529,6 +529,43 @@ def test_security_primitives(vm):
     check(vm.run("sectest"), "sectest PASS: sha256 auth lock acl")
 
 
+def test_v3_security_and_diagnostics(vm):
+    vm.ready()
+    # Measured boot: the image was stamped by tools/manifest.py, so everything must match.
+    check(vm.run("integrity"), "found (LBA 1000)", "Bootloader sectors: match",
+          "Kernel code at boot: match", "unchanged since boot")
+    # File integrity: baseline, tamper, detect.
+    check(vm.run("fim"), "No baseline yet")
+    check(vm.run("fim baseline"), "Baseline recorded")
+    check(vm.run("fim"), "0 modified, 0 created, 0 deleted")
+    equal(vm.run("write system/evil.cfg backdoor"), "")
+    check(vm.run("fim"), "1 created", "CREATED", "evil.cfg")
+    check(vm.run("cat system/audit.log"), "FIM_VIOLATION")
+    # Firewall: an inbound ICMP deny rule drops the echo reply, and the hit is counted.
+    check(vm.run("fw"), "Firewall ON")
+    check(vm.run("fw add deny in icmp"), "Rule added")
+    check(vm.run("fw"), "0  deny  in  icmp")
+    check(vm.run("fw bogus"), "Usage: fw")
+    check(vm.run("fw del 0"), "Rule removed")
+    # Diagnostics report and priority scheduling come from live kernel counters.
+    check(vm.run("diag"), "TriOS System Diagnostics Report", "Uptime:")
+    equal(vm.run("start counter"), "Started counter as task 1\n")
+    check(vm.run("nice 1 3"), "Task 1 priority 3")
+    check(vm.run("nice 1 9"), "outside 1..4")
+    check(vm.run("ps"), "PRI")
+    equal(vm.run("kill 1"), "Task 1 stopped\n")
+
+
+def test_firewall_blocks_ping(qemu, image):
+    with VM(qemu, image, extra_args=["-netdev", "user,id=n0", "-device", "e1000,netdev=n0"]) as vm:
+        vm.ready()
+        check(vm.run("ping 10.0.2.2"), "Reply from 10.0.2.2:")
+        check(vm.run("fw add deny out icmp"), "Rule added")
+        check(vm.run("ping 10.0.2.2"), "Request timed out")
+        check(vm.run("fw events"), "BLOCK out icmp 10.0.2.2")
+        assert "hits 0" not in vm.run("fw"), "the deny rule recorded no hits"
+
+
 def test_desktop_gui_boot_and_login(qemu, image):
     with VM(qemu, image, gui=True, extra_args=["-netdev", "user,id=n0", "-device", "e1000,netdev=n0"]) as vm:
         vm.wait_for("desktop: fb ready")
@@ -570,6 +607,79 @@ def test_desktop_apps_and_recovery_security(qemu, image):
         vm.wait_for("desktop: unlock ok")
 
 
+class FakeAlexBridge:
+    """Stands in for tools/alex_bridge.py: serves queued plans on /next and records /ack calls."""
+
+    def __init__(self, port=8765):
+        import http.server
+        import threading
+        import urllib.parse
+        self.plans, self.acks = [], []
+        bridge = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                url = urllib.parse.urlparse(self.path)
+                q = {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
+                body = "STATE=idle\nKEYS=none\nNONE\n"
+                if url.path == "/next" and bridge.plans:
+                    body = bridge.plans.pop(0)
+                elif url.path == "/ack":
+                    bridge.acks.append(q)
+                data = body.encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Connection", "close")
+                self.end_headers()
+                self.wfile.write(data)
+
+            def log_message(self, *_):
+                pass
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def wait_ack(self, timeout=20):
+        end = time.time() + timeout
+        while time.time() < end:
+            if self.acks:
+                return self.acks.pop(0)
+            time.sleep(0.1)
+        raise AssertionError("TriOS never acknowledged the Alex plan")
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+def test_alex_assistant_executes_and_respects_lock(qemu, image):
+    bridge = FakeAlexBridge()
+    try:
+        with VM(qemu, image, gui=True, extra_args=["-netdev", "user,id=n0", "-device", "e1000,netdev=n0"]) as vm:
+            vm.wait_for("desktop: fb ready")
+            vm.type("trios\n")
+            vm.wait_for("desktop: login ok")
+            # Real Calculator path: open the app, press C 2 + 2 =, report the display.
+            bridge.plans.append("ID=1\nPROVIDER=local\nACT=open_app:calc\nACT=calc_seq:C12*3+4=\n"
+                                "SAY={user}, the answer is {result}.\n")
+            ack = bridge.wait_ack()
+            assert ack.get("ok") == "1" and ack.get("res") == "40", ack
+            # Disallowed op is refused, not executed.
+            bridge.plans.append("ID=2\nACT=format_disk:all\nSAY=x\n")
+            ack = bridge.wait_ack()
+            assert ack.get("ok") == "0", ack
+            # Locked session: Alex must refuse every action.
+            vm.move_and_click(46, 746)   # Start
+            time.sleep(0.1)
+            vm.move_and_click(286, 278)  # Lock
+            vm.wait_for("desktop: locked")
+            bridge.plans.append("ID=3\nACT=open_app:terminal\nSAY=x\n")
+            ack = bridge.wait_ack()
+            assert ack.get("ok") == "0" and ack.get("res") == "locked", ack
+    finally:
+        bridge.close()
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--qemu", default="qemu-system-i386")
@@ -581,8 +691,9 @@ def main():
     failed = 0
     for name, function in tests:
         try:
-            if name in ("test_disk_persistence", "test_network_stack",
-                        "test_desktop_gui_boot_and_login", "test_desktop_apps_and_recovery_security"):
+            if name in ("test_disk_persistence", "test_network_stack", "test_firewall_blocks_ping",
+                        "test_desktop_gui_boot_and_login", "test_desktop_apps_and_recovery_security",
+                        "test_alex_assistant_executes_and_respects_lock"):
                 function(args.qemu, args.image)
             else:
                 with VM(args.qemu, args.image) as vm:

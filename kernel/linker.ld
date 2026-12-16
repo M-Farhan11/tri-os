@@ -14,7 +14,7 @@ SECTIONS
         __user_end = .;
     }
     .rodata : ALIGN(16) { *(.rodata .rodata.*) }
-    .data   : ALIGN(16) { *(.data .data.*) }
+    .data   : ALIGN(16) { __data_start = .; *(.data .data.*) }
 
     /* Not stored in the image; entry.asm fills it with zeros. */
     .bss    : ALIGN(16) {

@@ -1,3 +1,4 @@
+#include "kstat.h"
 #include "ramfs.h"
 #include "asmlib.h"
 #include "ata.h"
@@ -66,8 +67,9 @@ bool check_perm(const File* f, bool write) {
     uint8_t uid = auth_uid();
     if (uid == 0) return true;  // admin
     uint8_t bit = write ? FS_PERM_WRITE : FS_PERM_READ;
-    if (f->owner_uid == uid) return (f->mode & (bit << 4)) != 0;
-    return (f->mode & bit) != 0;
+    bool ok = f->owner_uid == uid ? (f->mode & (bit << 4)) != 0 : (f->mode & bit) != 0;
+    if (!ok) kstats.acl_denials++;
+    return ok;
 }
 
 bool parent_dir_of(const char* norm, char* out, int cap) {

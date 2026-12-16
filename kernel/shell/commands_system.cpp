@@ -4,6 +4,9 @@
 #include "console.h"
 #include "cpu.h"
 #include "desktop.h"
+#include "firewall.h"
+#include "integrity.h"
+#include "parse.h"
 #include "klog.h"
 #include "net.h"
 #include "ports.h"
@@ -183,6 +186,81 @@ void cmd_sectest(const Args&) {
     kprintf("sectest PASS: sha256 auth lock acl\n");
 }
 
+void cmd_diag(const Args&) {
+    static char rep[2048];
+    diag_report(rep, sizeof(rep));
+    kprintf("%s", rep);
+}
+
+void print_ip(uint32_t ip) {
+    char b[16];
+    net_format_ipv4(ip, b, sizeof(b));
+    kprintf("%s", ip ? b : "any");
+}
+
+void cmd_fw(const Args& args) {
+    const char* sub = args.count > 1 ? args.values[1] : "list";
+    if (strcmp(sub, "list") == 0) {
+        kprintf("Firewall %s (default: allow)\n", fw_enabled() ? "ON" : "OFF");
+        for (int i = 0; i < FW_MAX_RULES; i++) {
+            const FwRule* r = fw_rule(i);
+            if (!r) continue;
+            kprintf("%d  %s %s %s port %u ip ", i, r->deny ? "deny " : "allow", r->inbound ? "in " : "out",
+                    fw_proto_name(r->proto), r->port);
+            print_ip(r->ip);
+            kprintf("  hits %u\n", r->hits);
+        }
+    } else if (strcmp(sub, "on") == 0 || strcmp(sub, "off") == 0) {
+        kprintf(fw_set_enabled(sub[1] == 'n') ? "Firewall %s\n" : "Permission denied (%s needs admin)\n", sub);
+    } else if (strcmp(sub, "add") == 0 && args.count >= 5) {
+        FwRule r = {};
+        r.deny = strcmp(args.values[2], "deny") == 0;
+        r.inbound = strcmp(args.values[3], "in") == 0;
+        const char* p = args.values[4];
+        r.proto = strcmp(p, "icmp") == 0 ? FW_ICMP : strcmp(p, "tcp") == 0 ? FW_TCP : strcmp(p, "udp") == 0 ? FW_UDP : FW_ANY;
+        uint32_t port = 0;
+        if (args.count > 5 && (!parse_u32(args.values[5], port) || port > 65535)) { kprintf("Bad port\n"); return; }
+        r.port = static_cast<uint16_t>(port);
+        if (args.count > 6 && !net_parse_ipv4(args.values[6], &r.ip)) { kprintf("Bad IP\n"); return; }
+        kprintf(fw_add(r) ? "Rule added\n" : "Permission denied or rule table full\n");
+    } else if (strcmp(sub, "del") == 0 && args.count >= 3) {
+        uint32_t idx = 0;
+        kprintf(parse_u32(args.values[2], idx) && fw_remove(static_cast<int>(idx)) ? "Rule removed\n"
+                                                                                 : "No such rule or permission denied\n");
+    } else if (strcmp(sub, "events") == 0) {
+        NetEvent ev[16];
+        int n = fw_events(ev, 16);
+        for (int i = 0; i < n; i++) {
+            kprintf("%6us %s %s %s ", ev[i].tick / 100, ev[i].blocked ? "BLOCK" : "conn ", ev[i].inbound ? "in " : "out",
+                    fw_proto_name(ev[i].proto));
+            print_ip(ev[i].ip);
+            kprintf(":%u\n", ev[i].port);
+        }
+        if (!n) kprintf("No network events yet\n");
+    } else {
+        kprintf("Usage: fw [list|on|off|events|add <allow|deny> <in|out> <icmp|tcp|udp|any> [port] [ip]|del <n>]\n");
+    }
+}
+
+void cmd_integrity(const Args&) {
+    const IntegrityReport& r = integrity_verify();
+    kprintf("Build manifest: %s\n", r.manifest ? "found (LBA 1000)" : "MISSING");
+    kprintf("Bootloader sectors: %s\n", r.boot_ok ? "match" : "MISMATCH");
+    kprintf("Kernel code at boot: %s\n", r.kernel_ok ? "match" : "MISMATCH");
+    kprintf("Kernel code now: %s\n", r.runtime_ok ? "unchanged since boot" : "CHANGED");
+}
+
+void cmd_fim(const Args& args) {
+    if (args.count > 1 && strcmp(args.values[1], "baseline") == 0) {
+        kprintf(fim_baseline() ? "Baseline recorded for protected files\n" : "Permission denied (admin only)\n");
+        return;
+    }
+    const FimReport& r = fim_scan();
+    if (!r.has_baseline) { kprintf("No baseline yet: run 'fim baseline'\n"); return; }
+    kprintf("FIM: %d checked, %d modified, %d created, %d deleted\n", r.checked, r.modified, r.created, r.deleted);
+    for (int i = 0; i < r.finding_count; i++) kprintf("  %s\n", r.findings[i]);
+}
+
 const Command commands[] = {
     {"help", "help [command]", "List commands or explain one", 0, shell_help},
     {"clear", "clear", "Clear the screen", 0, cmd_clear},
@@ -195,6 +273,10 @@ const Command commands[] = {
     {"net", "net", "Show network adapter status and IP configuration", 0, cmd_net},
     {"ping", "ping <ip|host>", "Send an ICMP echo request", 1, cmd_ping},
     {"desktop", "desktop", "Start the graphical desktop environment", 0, cmd_desktop},
+    {"diag", "diag", "System diagnostics report from live kernel counters", 0, cmd_diag},
+    {"fw", "fw [list|on|off|events|add|del]", "Firewall rules and network events", 0, cmd_fw},
+    {"integrity", "integrity", "Verify bootloader and kernel against the build manifest", 0, cmd_integrity},
+    {"fim", "fim [baseline]", "File integrity monitoring of system/ and apps/", 0, cmd_fim},
     {"sectest", "sectest", "Verify SHA-256, authentication throttling and file ACLs", 0, cmd_sectest},
     {"reboot", "reboot", "Restart the machine", 0, cmd_reboot},
     {"halt", "halt", "Power off", 0, cmd_halt},

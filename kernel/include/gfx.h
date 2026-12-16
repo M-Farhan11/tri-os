@@ -20,7 +20,7 @@ struct Theme {
 enum class IconId {
     Folder, File, MyPC, Terminal, Browser, Settings,
     TaskMgr, Security, AppMgr, Editor, Calc, Recovery,
-    ImageViewer, Screenshot, Lock, Search, Bell, Net, Audio, Power, User
+    ImageViewer, Screenshot, Lock, Search, Bell, Net, Audio, Power, User, Assistant, Diagnostics
 };
 
 const Theme& gfx_theme();

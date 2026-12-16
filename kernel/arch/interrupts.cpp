@@ -1,3 +1,4 @@
+#include "kstat.h"
 #include "interrupts.h"
 #include "console.h"
 #include "cpu.h"
@@ -101,11 +102,13 @@ void irq_install(int irq, IrqHandler handler) {
 // Called by common_stub for every interrupt.
 extern "C" void interrupt_dispatch(InterruptFrame* frame) {
     if (frame->vector == SYSCALL_VECTOR) {
+        kstats.syscalls++;
         syscall_dispatch(frame);
         return;
     }
     if (frame->vector < IRQ_BASE) {
         if ((frame->cs & 3) == 3) {
+            kstats.user_faults++;
             kprintf("\n[user task %d] %s at eip=%08x cr2=%08x (terminated)\n",
                     task_current(), exception_names[frame->vector], frame->eip,
                     frame->vector == 14 ? cpu_read_cr2() : 0u);
@@ -115,7 +118,8 @@ extern "C" void interrupt_dispatch(InterruptFrame* frame) {
     }
 
     int irq = static_cast<int>(frame->vector) - IRQ_BASE;
-    if (is_spurious(irq)) return;
+    if (is_spurious(irq)) { kstats.spurious++; return; }
+    kstats.irq[irq]++;
 
     // Tell the controller it may send the next one. This comes before the
     // handler because the timer handler may switch to another task and return

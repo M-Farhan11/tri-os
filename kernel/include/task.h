@@ -24,6 +24,10 @@ struct Task {
     void (*entry)();
     uint32_t wake_tick;   // when a sleeping task may continue
     uint32_t ticks_used;  // timer ticks that arrived while it was running
+    uint8_t priority;     // 1..4 timer ticks per turn (0 = default 1)
+    uint8_t slice_left;
+    uint8_t parent;       // task id that started it (the shell/desktop is 0)
+    uint32_t start_tick;
 };
 
 enum class KillStatus { Ok, NotFound, IsShell };
@@ -38,3 +42,4 @@ void task_sleep(uint32_t ticks);                         // not for the shell
 int task_current();
 const Task* task_slot(int id);  // nullptr if there is no such task
 void task_on_tick();            // called by the timer interrupt
+bool task_set_priority(int id, uint8_t priority);  // 1 (low) .. 4 (high)

@@ -115,13 +115,13 @@ const char* state_name(TaskState state) {
 
 void cmd_ps(const Args&) {
     InterruptLock lock;
-    kprintf("ID  NAME       STATE     TICKS  RING\n");
+    kprintf("ID  NAME       STATE     TICKS  RING PRI\n");
     for (int id = 0; id < MAX_TASKS; id++) {
         const Task* task = task_slot(id);
         if (!task) continue;
         const char* state = id == task_current() ? "running" : state_name(task->state);
-        kprintf("%2d  %-9s  %-8s  %-5u  %d\n", id, task->name, state,
-                task->ticks_used, task->user_mode ? 3 : 0);
+        kprintf("%2d  %-9s  %-8s  %-5u  %d    %d\n", id, task->name, state,
+                task->ticks_used, task->user_mode ? 3 : 0, task->priority ? task->priority : 1);
     }
 }
 
@@ -148,6 +148,16 @@ void cmd_kill(const Args& args) {
         case KillStatus::NotFound: kprintf("No task with id %d\n", id); break;
         case KillStatus::IsShell: kprintf("The shell cannot be stopped\n"); break;
     }
+}
+
+void cmd_nice(const Args& args) {
+    int id, pri;
+    if (!parse_i32(args.values[1], id) || !parse_i32(args.values[2], pri)) {
+        kprintf("Usage: nice <id> <1-4>\n");
+        return;
+    }
+    if (task_set_priority(id, static_cast<uint8_t>(pri))) kprintf("Task %d priority %d (%d ticks per turn)\n", id, pri, pri);
+    else kprintf("No task %d, or priority outside 1..4\n", id);
 }
 
 void cmd_mkelf(const Args& args) {
@@ -195,6 +205,7 @@ const Command commands[] = {
     {"exec", "exec <file>", "Load and run an i386 ELF32 executable in Ring 3", 1, cmd_exec},
     {"mkelf", "mkelf <file>", "Create a sample Ring-3 ELF32 executable file", 1, cmd_mkelf},
     {"kill", "kill <id>", "Stop a background task", 1, cmd_kill},
+    {"nice", "nice <id> <1-4>", "Set a task's priority (timer ticks per turn)", 2, cmd_nice},
 };
 }  // namespace
 

@@ -7,6 +7,7 @@
 #include "cpu.h"
 #include "desktop.h"
 #include "heap.h"
+#include "integrity.h"
 #include "interrupts.h"
 #include "keyboard.h"
 #include "klog.h"
@@ -92,18 +93,47 @@ extern "C" void kernel_main() {
     pmm_init(heap_end());
     vmm_init(pmm_stats().total_frames * PAGE_SIZE);
     klog("mm", "Heap, PMM bitmap and 32-bit paging (CR0.PG) enabled");
+
+    // GUI boot: the framebuffer needs paging, so the splash starts here and reports every later stage.
+    bool gui = !fw_cfg_is_cli();
+    if (gui && boot_splash_begin()) {
+        boot_splash_step("CPU tables: GDT, TSS, IDT, PIC, PIT");
+        boot_splash_done(true);
+        boot_splash_step("Memory: heap, frame bitmap, paging");
+        boot_splash_done(true);
+    }
+    boot_splash_step("Primary IDE disk (ATA PIO)");
     ata_init();
     klog("ata", ata_ready() ? "Primary IDE PIO ready" : "No ATA disk detected");
+    boot_splash_done(ata_ready());
+    boot_splash_step("Real-time clock (CMOS)");
     rtc_init();
+    boot_splash_done(true);
+    boot_splash_step("Filesystem: TRFS v2");
     fs_init();
     klog("fs", fs_persistent() ? "TRFS mounted from disk" : "RAMFS initialized");
+    boot_splash_done(fs_persistent());
+    boot_splash_step("Accounts, PBKDF2 store, audit log");
     auth_init();
+    boot_splash_done(true);
+    // After fs/auth: a mismatch is written to system/audit.log.
+    boot_splash_step("Measured boot: manifest SHA-256");
+    integrity_boot();
+    boot_splash_done(integrity_last().manifest && integrity_last().boot_ok && integrity_last().kernel_ok);
+    klog("sec", integrity_last().kernel_ok ? "Kernel and bootloader match build manifest" : "Integrity manifest mismatch or missing");
+    boot_splash_step("Network: e1000, DHCP lease");
     net_init();
     klog("net", net_stats().nic_ready ? "e1000 NIC initialized" : "No NIC attached");
+    boot_splash_done(net_stats().dhcp_ok);
+    boot_splash_step("Scheduler and Ring-3 syscalls");
     task_init();
     klog("task", "Preemptive scheduler and Ring-3 syscalls ready");
     cpu_enable_interrupts();
-    if (!fw_cfg_is_cli()) {
+    boot_splash_done(true);
+    if (gui) {
+        boot_splash_step("Starting desktop");
+        boot_splash_done(true);
+        boot_splash_end();
         klog("gui", "Launching graphical desktop environment");
         desktop_run();
     }

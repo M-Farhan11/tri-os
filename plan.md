@@ -15,7 +15,7 @@ Transform TriOS from a 32-bit x86 COAL teaching kernel (`v1.1.0`) into a virtual
 - **Build & Emulator:** GNU Make, `ld.lld`, `llvm-objcopy`, `qemu-system-i386`, MSYS2 UCRT64 (Windows) / Ubuntu (CI).
 
 ## 4. Repository Audit Summary & Status
-- **Verified Build & Test Suite:** `34/34` automated QEMU + QMP tests passing (`build/kernel.bin` = `168,500` B < `458,752` B limit, `0` compiler warnings).
+- **Verified Build & Test Suite:** `37/37` automated QEMU + QMP tests + `13/13` bridge unit tests passing (`build/kernel.bin` = `258,664` B < `458,752` B limit, `0` compiler warnings).
 
 ### 5. Completed Features
 - [x] Bootloader splash logo, progress bar, E820, non-destructive A20, protected mode
@@ -31,6 +31,34 @@ Transform TriOS from a 32-bit x86 COAL teaching kernel (`v1.1.0`) into a virtual
 ### 6. Partially / Future Scope (Beyond Current Virtual Semester Milestone)
 - [~] **Browser HTTPS/TLS & Full HTML Engine (`SEC-14`):** Plaintext `http://` over `e1000` SLIRP works cleanly; TLS 1.2/1.3 (mbedTLS + X.509) & JS/CSS layout remain future milestones (`[HTTPS N/A]` surfaced honestly in UI)
 - [ ] **First-Boot Password Wizard & Physical Hardware Drivers:** Pre-seeded demo passwords and QEMU-only virtual hardware per semester-project agreement
+
+## 6b. V3 Feature Inventory (Advanced OS Engineering Specification)
+
+States: NOT STARTED, PLANNED, IN PROGRESS, IMPLEMENTED (code works, manual check only), TESTED (automated test), VERIFIED (tested + reviewed on screen), BLOCKED (target or budget prevents it). Owner: Akif unless noted.
+
+| Feature | State | Where | Notes |
+|---|---|---|---|
+| Alex voice assistant (text + voice in, speech out) | TESTED | `kernel/gui/assistant.cpp`, `tools/alex_bridge.py` | Live Gemini/Groq calls need keys in `.env` |
+| Alex restricted service (allowlist, approval, audit, lock refusal) | TESTED | same | |
+| Linux/Windows-style boot splash | VERIFIED | `kernel/gui/bootsplash.cpp` | Real init stages only |
+| Priority scheduling (1..4 ticks/turn), `nice` | TESTED | `kernel/task/task.cpp` | Weighted round-robin, not preemptive priority |
+| Kernel counters (IRQ, syscalls, faults, ctx switches, ATA, auth) | TESTED | `kernel/include/kstat.h` | |
+| System Diagnostics app (8 tabs, graphs, process explorer, export) | VERIFIED | `kernel/gui/diagnostics.cpp` | Unsupported metrics show N/A |
+| Measured boot + runtime kernel check | TESTED | `kernel/security/integrity.cpp`, `tools/manifest.py` | Hashed, not signed |
+| File integrity monitoring | TESTED | same | On-demand scan |
+| Firewall + network event log | TESTED | `kernel/net/firewall.cpp` | Stateless, 8 rules |
+| Security Center (live status, integrity, firewall, events, accounts, roadmap) | VERIFIED | `kernel/gui/apps_sys.cpp` | |
+| Session expiration (idle auto-lock) | IMPLEMENTED | `kernel/gui/desktop.cpp` | Default 10 min |
+| Keyboard shortcuts (rebindable) + Ctrl/Alt/Super | IMPLEMENTED | `keyboard.cpp`, `desktop.cpp`, Settings > Keyboard | |
+| Window snapping (edges + Alt+arrows) | VERIFIED | `desktop.cpp` | |
+| Virtual desktops (4) | IMPLEMENTED | `desktop.cpp` | |
+| Clipboard service + history + privacy | IMPLEMENTED | `kernel/gui/clipboard.cpp` | Text only |
+| Drag and drop (My PC → Editor / Image Viewer / Terminal / Alex) | IMPLEMENTED | `desktop.cpp`, `apps_user.cpp` | Files only |
+| Screenshot | TESTED | existing | |
+| Screen recording, recent files, search index, night light, localization | PLANNED | ROADMAP.md | |
+| IPC, `SYS_SBRK`, watchdog, crash dumps | PLANNED | ROADMAP.md | |
+| Disk encryption, signed updates, RBAC/MAC, app permissions | PLANNED | SECURITY.md | Shown as NOT IMPLEMENTED in Security Center |
+| Multi-monitor, USB, ACPI, KASLR, NX, kernel modules | BLOCKED | ROADMAP.md | QEMU i386 target / kernel budget |
 
 ## 7. Development Phases
 - [x] **Phases 1–10:** Bootloader, Kernel, Memory, HAL, `TRFS v2`, Multitasking/ELF32, Graphics, Desktop & All 11 Native Apps

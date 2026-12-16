@@ -6,6 +6,9 @@
 #include "console.h"
 #include "cpu.h"
 #include "elf.h"
+#include "firewall.h"
+#include "integrity.h"
+#include "kstat.h"
 #include "fb.h"
 #include "heap.h"
 #include "klog.h"
@@ -77,8 +80,17 @@ void draw_settings(int cx, int cy, int cw, int ch) {
         ui_btn(px + 206, y, 40, 26, "+");
     } else if (set_st.tab == 2) {  // Keyboard
         gfx_draw_text(px, y, "Layout: US QWERTY (PS/2 Scancode Set 1)", t.text);
-        gfx_draw_text(px, y + 26, "Type here to test key input:", t.text_muted);
-        gfx_draw_text(px, y + 52, set_st.last_key_info[0] ? set_st.last_key_info : "(waiting for key)", t.accent);
+        gfx_draw_text(px, y + 20, set_st.last_key_info[0] ? set_st.last_key_info : "Press a key to test input", t.accent);
+        // Shortcut table: Change captures the next key combo (Esc cancels).
+        for (int i = 0; i < desktop_shortcut_count(); i++) {
+            int ry = y + 46 + i * 24;
+            char combo[24];
+            desktop_key_name(desktop_shortcut_key(i), combo, sizeof(combo));
+            gfx_draw_text(px, ry + 4, desktop_shortcut_name(i), t.text);
+            gfx_draw_text(px + 190, ry + 4, desktop_shortcut_capturing() == i ? "press keys..." : combo,
+                          desktop_shortcut_capturing() == i ? t.accent : t.text_muted);
+            ui_btn(px + 330, ry, 72, 22, "Change");
+        }
     } else if (set_st.tab == 3) {  // Mouse
         gfx_draw_text(px, y, "Pointer Speed:", t.text);
         ui_btn(px, y + 28, 70, 26, "1x", mouse_speed() == 1);
@@ -158,6 +170,12 @@ void click_settings(int rx, int ry, int cw, int ch) {
         if (ui_in(rx, ry, 8, 8 + i * 28, 116, 24)) { set_st.tab = i; set_st.focus = 0; return; }
     }
     int px = 140, y = 54;
+    if (set_st.tab == 2) {
+        for (int i = 0; i < desktop_shortcut_count(); i++) {
+            if (ui_in(rx, ry, px + 330, y + 46 + i * 24, 72, 22)) { desktop_shortcut_capture(i); return; }
+        }
+        return;
+    }
     if (set_st.tab == 0) {
         if (ui_in(rx, ry, px + 86, y - 4, 84, 26)) gfx_set_dark(true);
         else if (ui_in(rx, ry, px + 178, y - 4, 84, 26)) gfx_set_dark(false);
@@ -216,13 +234,10 @@ void click_settings(int rx, int ry, int cw, int ch) {
 
 void key_settings(int key) {
     if (set_st.tab == 2) {
-        int p = 0; ui_fmt_s(set_st.last_key_info, p, 40, "Key code: ");
-        ui_fmt_u(set_st.last_key_info, p, 40, static_cast<uint32_t>(key));
-        if (key >= ' ' && key < 0x7F) {
-            set_st.last_key_info[p++] = ' ';
-            set_st.last_key_info[p++] = static_cast<char>(key);
-            set_st.last_key_info[p] = '\0';
-        }
+        int p = 0; ui_fmt_s(set_st.last_key_info, p, 40, "Last key: ");
+        char kn[24];
+        desktop_key_name(key, kn, sizeof(kn));
+        ui_fmt_s(set_st.last_key_info, p, 40, kn);
     } else if (set_st.tab == 5) {
         if (set_st.focus == 1) ui_type_char(set_st.new_user, sizeof(set_st.new_user), key);
         else if (set_st.focus == 2) ui_type_char(set_st.new_pass, sizeof(set_st.new_pass), key);
@@ -322,46 +337,244 @@ void click_taskmgr(int rx, int ry, int cw, int ch) {
 // ============================================================================
 // 8. SECURITY CENTER, 9. APP MANAGER, 10. RECOVERY
 // ============================================================================
+// Security Center: every row reports the live state of a real kernel control; features that do not
+// exist yet say NOT IMPLEMENTED instead of pretending (see SECURITY.md for threat models).
+const char* const SEC_TABS[6] = {"Overview", "Integrity", "Firewall", "Events", "Accounts", "Roadmap"};
+
+struct SecState {
+    int tab, fw_sel, ev_scroll;
+    char filter[24];
+    char msg[64];
+} sec = {};
+
+enum class Pill { Active, Alert, Off, Missing };
+
+void sec_row(int x, int& y, int w, const char* name, Pill pill, const char* detail) {
+    const Theme& t = gfx_theme();
+    const char* label = pill == Pill::Active ? "ACTIVE" : pill == Pill::Alert ? "ALERT" : pill == Pill::Off ? "OFF" : "NOT IMPLEMENTED";
+    uint32_t col = pill == Pill::Active ? t.success : pill == Pill::Alert ? t.danger : pill == Pill::Off ? t.warning : t.text_muted;
+    gfx_draw_text(x, y, name, t.text, 24);
+    gfx_round_rect(x + 200, y - 2, 128, 20, 3, t.surface_alt, col);
+    gfx_draw_text(x + 264 - gfx_text_width(label) / 2, y, label, col);
+    gfx_draw_text(x + 340, y, detail, t.text_muted, (w - 344) / FONT_W);
+    y += 26;
+}
+
+void fmt_time(char* out, int& p, int cap, const DateTime& d) {
+    if (d.hour < 10) ui_fmt_s(out, p, cap, "0");
+    ui_fmt_u(out, p, cap, d.hour); ui_fmt_s(out, p, cap, ":");
+    if (d.minute < 10) ui_fmt_s(out, p, cap, "0");
+    ui_fmt_u(out, p, cap, d.minute); ui_fmt_s(out, p, cap, ":");
+    if (d.second < 10) ui_fmt_s(out, p, cap, "0");
+    ui_fmt_u(out, p, cap, d.second);
+}
+
 void draw_security(int cx, int cy, int cw, int ch) {
     const Theme& t = gfx_theme();
-    gfx_round_rect(cx + 8, cy + 8, cw - 16, 76, 4, t.surface_alt, t.border);
-    gfx_draw_icon(cx + 18, cy + 18, 24, IconId::Security);
-    gfx_draw_text(cx + 52, cy + 16, "TriOS Security Posture: Enforced", t.success);
-    char info[80]; int p = 0;
-    ui_fmt_s(info, p, 80, "Session: "); ui_fmt_s(info, p, 80, auth_username());
-    ui_fmt_s(info, p, 80, auth_is_admin() ? " (Admin)" : " (Standard User)");
-    gfx_draw_text(cx + 52, cy + 36, info, t.text);
-    gfx_draw_text(cx + 52, cy + 56, "Paging: ON | Guard Pages: ON | Auth: PBKDF2-SHA256 | ACLs: ON", t.text_muted);
+    gfx_fill_rect(cx + 4, cy + 4, 124, ch - 8, t.surface_alt);
+    for (int i = 0; i < 6; i++) ui_btn(cx + 8, cy + 8 + i * 28, 116, 24, SEC_TABS[i], i == sec.tab);
+    int px = cx + 140, py = cy + 12, pw = cw - 150;
+    gfx_draw_text_2x(px, py, SEC_TABS[sec.tab], t.text);
+    int y = py + 46;
+    char b[64]; int p = 0;
+    const IntegrityReport& ir = integrity_last();
+    const FimReport& fr = fim_last();
 
-    gfx_draw_text(cx + 10, cy + 92, "Security Audit Log (/system/audit.log):", t.text);
-    gfx_round_rect(cx + 8, cy + 112, cw - 16, ch - 150, 3, t.surface_alt, t.border);
-    const char* log = audit_read_all();
-    int total_lines = 0;
-    for (int i = 0; log[i]; i++) if (log[i] == '\n') total_lines++;
-    int max_rows = (ch - 162) / 16;
-    int skip = total_lines > max_rows ? total_lines - max_rows : 0;
-    int cur_line = 0, row = 0, col = 0;
-    char lbuf[80];
-    for (int i = 0; log[i] && row < max_rows; i++) {
-        if (log[i] == '\n') {
-            if (cur_line >= skip) {
-                lbuf[col] = '\0';
-                gfx_draw_text(cx + 14, cy + 118 + row * 16, lbuf, t.text);
-                row++;
-            }
-            cur_line++; col = 0;
-        } else if (cur_line >= skip && col < (cw - 28) / FONT_W && col < 78) {
-            lbuf[col++] = log[i];
+    if (sec.tab == 0) {
+        sec_row(px, y, pw, "Ring-3 isolation", Pill::Active, "Paging, U/S bits, per-task CR3");
+        sec_row(px, y, pw, "Stack protection", Pill::Active, "Canaries + guard pages");
+        sec_row(px, y, pw, "Password storage", Pill::Active, "PBKDF2-HMAC-SHA256, 16-byte salt");
+        p = 0; ui_fmt_u(b, p, 64, kstats.login_fail); ui_fmt_s(b, p, 64, " failed logins this boot");
+        sec_row(px, y, pw, "Login throttling", Pill::Active, b);
+        p = 0; ui_fmt_u(b, p, 64, kstats.acl_denials); ui_fmt_s(b, p, 64, " denials this boot");
+        sec_row(px, y, pw, "File ACLs", Pill::Active, b);
+        sec_row(px, y, pw, "Measured boot", !ir.manifest ? Pill::Off : (ir.boot_ok && ir.kernel_ok && ir.runtime_ok) ? Pill::Active : Pill::Alert,
+                !ir.manifest ? "No build manifest on disk" : (ir.boot_ok && ir.kernel_ok) ? "Boot + kernel match manifest" : "Mismatch: see Integrity");
+        p = 0; ui_fmt_u(b, p, 64, kstats.fim_violations); ui_fmt_s(b, p, 64, " violations at last scan");
+        sec_row(px, y, pw, "File integrity", !fr.has_baseline ? Pill::Off : kstats.fim_violations ? Pill::Alert : Pill::Active,
+                fr.has_baseline ? b : "No baseline yet (Integrity tab)");
+        int rules = 0;
+        for (int i = 0; i < FW_MAX_RULES; i++) if (fw_rule(i)) rules++;
+        p = 0; ui_fmt_u(b, p, 64, static_cast<uint32_t>(rules)); ui_fmt_s(b, p, 64, " rules, ");
+        ui_fmt_u(b, p, 64, kstats.fw_blocked); ui_fmt_s(b, p, 64, " packets blocked");
+        sec_row(px, y, pw, "Firewall", fw_enabled() ? Pill::Active : Pill::Off, b);
+        p = 0;
+        if (desktop_autolock_minutes()) { ui_fmt_u(b, p, 64, desktop_autolock_minutes()); ui_fmt_s(b, p, 64, " min idle -> lock"); }
+        else ui_fmt_s(b, p, 64, "Disabled");
+        sec_row(px, y, pw, "Session expiry", desktop_autolock_minutes() ? Pill::Active : Pill::Off, b);
+        sec_row(px, y, pw, "Alex command approval", Pill::Active, "Changes need Allow click");
+        sec_row(px, y, pw, "Disk encryption", Pill::Missing, "See Roadmap");
+        sec_row(px, y, pw, "Signed updates", Pill::Missing, "See Roadmap");
+    } else if (sec.tab == 1) {
+        gfx_draw_text(px, y, "Measured boot (build manifest at LBA 1000, SHA-256)", t.text_muted); y += 24;
+        sec_row(px, y, pw, "Manifest", ir.manifest ? Pill::Active : Pill::Off, ir.manifest ? "Found" : "Missing: rebuild with make");
+        sec_row(px, y, pw, "Bootloader sectors", ir.boot_ok ? Pill::Active : Pill::Alert, ir.boot_ok ? "Match manifest" : "Mismatch");
+        sec_row(px, y, pw, "Kernel code (load)", ir.kernel_ok ? Pill::Active : Pill::Alert, ir.kernel_ok ? "Match manifest" : "Mismatch");
+        p = 0; ui_fmt_s(b, p, 64, ir.runtime_ok ? "Unchanged, checked " : "CHANGED, checked "); fmt_time(b, p, 64, ir.when);
+        sec_row(px, y, pw, "Kernel code (now)", ir.runtime_ok ? Pill::Active : Pill::Alert, b);
+        ui_btn(px, y, 120, 26, "Verify Now", true);
+        y += 40;
+        gfx_draw_text(px, y, "File integrity monitoring (system/, apps/)", t.text_muted); y += 24;
+        p = 0;
+        if (fr.has_baseline) {
+            ui_fmt_u(b, p, 64, static_cast<uint32_t>(fr.checked)); ui_fmt_s(b, p, 64, " checked, ");
+            ui_fmt_u(b, p, 64, static_cast<uint32_t>(fr.modified + fr.created + fr.deleted)); ui_fmt_s(b, p, 64, " changes at ");
+            fmt_time(b, p, 64, fr.when);
+        } else ui_fmt_s(b, p, 64, "Not scanned yet or no baseline");
+        gfx_draw_text(px, y, b, fr.has_baseline && kstats.fim_violations ? t.danger : t.text); y += 22;
+        for (int i = 0; i < fr.finding_count; i++, y += 18) gfx_draw_text(px + 8, y, fr.findings[i], t.danger, (pw - 12) / FONT_W);
+        y += 6;
+        ui_btn(px, y, 120, 26, "Scan Now", true);
+        ui_btn(px + 128, y, 170, 26, "Accept as Baseline");
+    } else if (sec.tab == 2) {
+        ui_btn(px, y, 120, 26, fw_enabled() ? "Firewall: ON" : "Firewall: OFF", fw_enabled(), false, false);
+        gfx_draw_text(px + 132, y + 5, "First match wins; default allow. Admin only.", t.text_muted);
+        y += 36;
+        gfx_fill_rect(px, y, pw, 22, t.surface_alt);
+        gfx_draw_text(px + 6, y + 3, "#  ACTION DIR PROTO PORT   REMOTE IP        HITS", t.text_muted);
+        y += 26;
+        for (int i = 0; i < FW_MAX_RULES; i++) {
+            const FwRule* r = fw_rule(i);
+            if (!r) continue;
+            if (sec.fw_sel == i) gfx_alpha_rect(px, y - 2, pw, 20, t.accent, 70);
+            char row[80]; p = 0;
+            ui_fmt_u(row, p, 80, static_cast<uint32_t>(i)); ui_fmt_s(row, p, 80, "  ");
+            ui_fmt_s(row, p, 80, r->deny ? "deny   " : "allow  ");
+            ui_fmt_s(row, p, 80, r->inbound ? "in  " : "out ");
+            ui_fmt_s(row, p, 80, fw_proto_name(r->proto)); while (p < 21) row[p++] = ' ';
+            if (r->port) ui_fmt_u(row, p, 80, r->port); else ui_fmt_s(row, p, 80, "any");
+            while (p < 28) row[p++] = ' ';
+            char ip[16]; net_format_ipv4(r->ip, ip, 16);
+            ui_fmt_s(row, p, 80, r->ip ? ip : "any"); while (p < 45) row[p++] = ' ';
+            ui_fmt_u(row, p, 80, r->hits);
+            gfx_draw_text(px + 6, y, row, r->deny ? t.danger : t.success, (pw - 12) / FONT_W);
+            y += 20;
         }
+        y += 6;
+        ui_btn(px, y, 150, 24, "Block inbound ping");
+        ui_btn(px + 156, y, 150, 24, "Block outbound HTTP");
+        ui_btn(px + 312, y, 110, 24, "Delete rule", false, true);
+        y += 34;
+        gfx_draw_text(px, y, "Recent network events", t.text_muted); y += 20;
+        NetEvent ev[8];
+        int n = fw_events(ev, 8);
+        for (int i = 0; i < n; i++, y += 18) {
+            char row[80]; p = 0;
+            ui_fmt_u(row, p, 80, ev[i].tick / 100); ui_fmt_s(row, p, 80, "s  ");
+            ui_fmt_s(row, p, 80, ev[i].blocked ? "BLOCKED " : "connect "); ui_fmt_s(row, p, 80, ev[i].inbound ? "in  " : "out ");
+            ui_fmt_s(row, p, 80, fw_proto_name(ev[i].proto)); ui_fmt_s(row, p, 80, " ");
+            char ip[16]; net_format_ipv4(ev[i].ip, ip, 16); ui_fmt_s(row, p, 80, ip);
+            ui_fmt_s(row, p, 80, ":"); ui_fmt_u(row, p, 80, ev[i].port);
+            gfx_draw_text(px + 6, y, row, ev[i].blocked ? t.danger : t.text, (pw - 12) / FONT_W);
+        }
+        if (!n) gfx_draw_text(px + 6, y, "No events yet", t.text_muted);
+    } else if (sec.tab == 3) {
+        gfx_draw_text(px, y + 4, "Search:", t.text_muted);
+        ui_box(px + 64, y, 220, 24, sec.filter, true);
+        const char* chips[4] = {"LOGIN", "DENIED", "FIM", "FIREWALL"};
+        for (int i = 0; i < 4; i++) ui_btn(px + 292 + i * 74, y, 70, 24, chips[i], false, false, strcmp(sec.filter, chips[i]) == 0);
+        ui_btn(px + pw - 60, y, 26, 24, "^");
+        ui_btn(px + pw - 30, y, 26, 24, "v");
+        audit_timeline(px, y + 34, pw, ch - (y - cy) - 46, sec.filter, sec.ev_scroll);
+    } else if (sec.tab == 4) {
+        for (int i = 0; i < AUTH_MAX_USERS; i++) {
+            const UserAccount* u = auth_user_at(i);
+            if (!u) continue;
+            p = 0;
+            ui_fmt_s(b, p, 64, "uid "); ui_fmt_u(b, p, 64, u->uid);
+            ui_fmt_s(b, p, 64, u->is_admin ? ", administrator" : ", standard user");
+            if (u->failed_attempts) { ui_fmt_s(b, p, 64, ", "); ui_fmt_u(b, p, 64, u->failed_attempts); ui_fmt_s(b, p, 64, " failed"); }
+            sec_row(px, y, pw, u->username, Pill::Active, b);
+        }
+        y += 8;
+        gfx_draw_text(px, y + 5, "Auto-lock after idle:", t.text_muted);
+        const uint32_t opts[4] = {0, 5, 10, 30};
+        const char* lbl[4] = {"Off", "5 min", "10 min", "30 min"};
+        for (int i = 0; i < 4; i++) ui_btn(px + 176 + i * 74, y, 70, 24, lbl[i], false, false, desktop_autolock_minutes() == opts[i]);
+        y += 36;
+        ui_btn(px, y, 110, 26, "Lock Now", true);
+        ui_btn(px + 118, y, 150, 26, "Manage Accounts");
+    } else {
+        sec_row(px, y, pw, "Disk encryption", Pill::Missing, "Needs AES-XTS sector layer");
+        sec_row(px, y, pw, "Signed updates", Pill::Missing, "Needs Ed25519 + trusted key");
+        sec_row(px, y, pw, "Secure Boot signature", Pill::Missing, "Manifest hashed, not signed");
+        sec_row(px, y, pw, "KASLR", Pill::Missing, "Kernel fixed at 1 MB");
+        sec_row(px, y, pw, "MAC / RBAC", Pill::Missing, "Owner/other ACLs + admin only");
+        sec_row(px, y, pw, "App sandbox / capabilities", Pill::Missing, "ELF isolation only, no manifest");
+        sec_row(px, y, pw, "Kernel modules", Pill::Missing, "Monolithic, no loader");
+        y += 8;
+        gfx_draw_text(px, y, "These are tracked in plan.md and SECURITY.md with threat models.", t.text_muted, (pw - 4) / FONT_W);
     }
-    ui_btn(cx + 8, cy + ch - 30, 110, 24, "Lock Now", true);
-    ui_btn(cx + 126, cy + ch - 30, 130, 24, "Accounts...");
+    if (sec.msg[0]) gfx_draw_text(px, cy + ch - 22, sec.msg, t.accent, (pw - 4) / FONT_W);
 }
 
 void click_security(int rx, int ry, int cw, int ch) {
-    (void)cw;
-    if (ui_in(rx, ry, 8, ch - 30, 110, 24)) auth_lock();
-    else if (ui_in(rx, ry, 126, ch - 30, 130, 24)) desktop_open_settings_tab(5);
+    for (int i = 0; i < 6; i++) {
+        if (ui_in(rx, ry, 8, 8 + i * 28, 116, 24)) { sec.tab = i; sec.msg[0] = '\0'; return; }
+    }
+    int px = 140, y = 58, pw = cw - 150;
+    if (sec.tab == 1) {
+        if (ui_in(rx, ry, px, y + 24 + 4 * 26, 120, 26)) {
+            integrity_verify();
+            shell_copy(sec.msg, sizeof(sec.msg), integrity_last().runtime_ok ? "Kernel verified" : "Integrity alert logged");
+            return;
+        }
+        int by = y + 24 + 4 * 26 + 40 + 24 + 22 + fim_last().finding_count * 18 + 6;
+        if (ui_in(rx, ry, px, by, 120, 26)) {
+            const FimReport& r = fim_scan();
+            shell_copy(sec.msg, sizeof(sec.msg), !r.has_baseline ? "No baseline yet: click Accept as Baseline"
+                                                 : kstats.fim_violations ? "Changes found and logged" : "No unauthorized changes");
+        } else if (ui_in(rx, ry, px + 128, by, 170, 26)) {
+            shell_copy(sec.msg, sizeof(sec.msg), fim_baseline() ? "Baseline recorded" : "Administrator required");
+        }
+    } else if (sec.tab == 2) {
+        if (ui_in(rx, ry, px, y, 120, 26)) {
+            if (!fw_set_enabled(!fw_enabled())) shell_copy(sec.msg, sizeof(sec.msg), "Administrator required");
+            return;
+        }
+        int ry0 = y + 36 + 26;
+        for (int i = 0; i < FW_MAX_RULES; i++) {
+            if (!fw_rule(i)) continue;
+            if (ui_in(rx, ry, px, ry0 - 2, pw, 20)) { sec.fw_sel = i; return; }
+            ry0 += 20;
+        }
+        int by = ry0 + 6;
+        FwRule r = {};
+        r.deny = true;
+        if (ui_in(rx, ry, px, by, 150, 24)) { r.inbound = true; r.proto = FW_ICMP; }
+        else if (ui_in(rx, ry, px + 156, by, 150, 24)) { r.proto = FW_TCP; r.port = 80; }
+        else if (ui_in(rx, ry, px + 312, by, 110, 24)) {
+            shell_copy(sec.msg, sizeof(sec.msg), fw_remove(sec.fw_sel) ? "Rule removed" : "Select a rule (admin only)");
+            return;
+        } else return;
+        shell_copy(sec.msg, sizeof(sec.msg), fw_add(r) ? "Rule added" : "Administrator required or table full");
+    } else if (sec.tab == 3) {
+        const char* chips[4] = {"LOGIN", "DENIED", "FIM", "FIREWALL"};
+        for (int i = 0; i < 4; i++) {
+            if (ui_in(rx, ry, px + 292 + i * 74, y, 70, 24)) {
+                shell_copy(sec.filter, sizeof(sec.filter), strcmp(sec.filter, chips[i]) == 0 ? "" : chips[i]);
+                sec.ev_scroll = 0;
+                return;
+            }
+        }
+        if (ui_in(rx, ry, px + pw - 60, y, 26, 24)) sec.ev_scroll += 5;
+        if (ui_in(rx, ry, px + pw - 30, y, 26, 24)) sec.ev_scroll = sec.ev_scroll > 5 ? sec.ev_scroll - 5 : 0;
+    } else if (sec.tab == 4) {
+        int n = 0;
+        for (int i = 0; i < AUTH_MAX_USERS; i++) if (auth_user_at(i)) n++;
+        int oy = y + n * 26 + 8;
+        const uint32_t opts[4] = {0, 5, 10, 30};
+        for (int i = 0; i < 4; i++) {
+            if (ui_in(rx, ry, px + 176 + i * 74, oy, 70, 24)) { desktop_set_autolock_minutes(opts[i]); return; }
+        }
+        if (ui_in(rx, ry, px, oy + 36, 110, 26)) auth_lock();
+        else if (ui_in(rx, ry, px + 118, oy + 36, 150, 26)) desktop_open_settings_tab(5);
+    }
+    (void)ch;
+}
+
+void key_security(int key) {
+    if (sec.tab == 3) { ui_type_char(sec.filter, sizeof(sec.filter), key); sec.ev_scroll = 0; }
 }
 
 char appmgr_msg[64] = "Install, launch, or remove Ring-3 ELF32 apps";
@@ -651,5 +864,6 @@ void sys_app_click(const Window& win, int rx, int ry, int cw, int ch, bool right
 
 void sys_app_key(const Window& win, int key) {
     if (win.app == AppId::Settings) key_settings(key);
+    else if (win.app == AppId::Security) key_security(key);
     else if (win.app == AppId::ImageViewer && img_st.focus_path) ui_type_char(img_st.path, sizeof(img_st.path), key);
 }

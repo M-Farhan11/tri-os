@@ -6,6 +6,7 @@ AS      := nasm
 CXX     := clang++
 LD      := ld.lld
 OBJCOPY := llvm-objcopy
+NM      := llvm-nm
 QEMU    ?= qemu-system-i386
 PYTHON  ?= python3
 
@@ -56,6 +57,8 @@ $(BUILD)/stage2.bin: boot/stage2.asm $(BUILD)/kernel.bin
 $(IMAGE): $(BUILD)/stage1.bin $(BUILD)/stage2.bin $(BUILD)/kernel.bin
 	cat $^ > $@
 	truncate -s 2M $@
+	$(PYTHON) tools/manifest.py $@ $(BUILD)/stage2.bin $(BUILD)/kernel.bin \
+	  $$($(NM) $(BUILD)/kernel.elf | grep ' __data_start$$' | cut -d' ' -f1)
 	@echo "built $@"
 
 run: $(IMAGE)

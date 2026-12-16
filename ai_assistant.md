@@ -6,6 +6,20 @@
 
 ---
 
+## 0. Implementation Status (as built)
+
+| Piece | State | File |
+|---|---|---|
+| Host bridge (HTTP on 127.0.0.1:8765, Groq `qwen3.8-27b` → Gemini `3.5-flash-lite` → local rules, 60 s cool-down per provider) | TESTED | `tools/alex_bridge.py`, `tools/test_alex_bridge.py` |
+| Voice in: push-to-talk (Enter on empty line or Listen button) and `--wake` "Hey Alex" | IMPLEMENTED | bridge (`sounddevice` + Groq Whisper, Gemini audio fallback) |
+| Voice out: Windows System.Speech / macOS `say` / Linux `espeak` | IMPLEMENTED | bridge `speak()` |
+| Guest client: polling, plan execution, acks, approval bar, audit, lock refusal | TESTED | `kernel/gui/assistant.cpp`, `test_alex_assistant_executes_and_respects_lock` |
+| UI: taskbar pill + status strip, Alex window, provider badge | VERIFIED | `desktop.cpp`, `assistant.cpp` |
+
+Wire protocol (guest ⇄ bridge): `GET /next?user=` → `STATE=`, `KEYS=`, `ID=`, `PROVIDER=`, `HEARD=`, `ACT=op:arg` (repeatable), `SAY=` (with `{user}`/`{result}`); guest replies `GET /ack?id=&ok=0|1&res=`. Typed prompts: `GET /prompt?user=&text=`; mic: `GET /listen`. Keys setup: [ALEX_KEYS_SETUP.txt](ALEX_KEYS_SETUP.txt). Security: [SECURITY.md](SECURITY.md).
+
+The sections below are the original blueprint, kept for the viva.
+
 ## 1. Goal & Example User Experience
 
 **"Alex"** is a hands-free voice-and-text OS agent deeply wired into TriOS's native desktop apps and shell. Instead of acting as a detached chatbot, Alex **controls the live operating system** visually and reads real OS computation results back to the active user.
@@ -133,7 +147,7 @@ Implement cleanly inside `tools/alex_bridge.py` (`Router` class):
      - `speak` (`reply_template`: concise 1–2 sentence spoken answer)
 2. **Primary / Fallback Routing Logic (`route_prompt(user_text, username)`):**
    - **Attempt 1 — Primary (Google Gemini):**
-     - `POST https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$GEMINI_API_KEY`
+     - `POST https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent` (key in the `x-goog-api-key` header)``
      - `responseMimeType: "application/json"`, strict timeout `<= 4.0s`.
    - **Failure Triggers Switching to Fallback:**
      - HTTP `429` (rate limit / quota exhausted), `500/502/503/504`, network timeout/connection error, missing `GEMINI_API_KEY`, or invalid/non-conformant JSON output.
@@ -195,7 +209,7 @@ Changes needed inside TriOS (`kernel/`):
 ### STEP 6 — Exact Execution Sequence for *"Alex, open Calculator, 2 + 2"*
 Tracing every single hop from speech to spoken response:
 1. Microphone captures PCM audio -> Host STT produces `"Hey Alex, go on to calculator, open calculator. Sum of 2 + 2."`.
-2. Host Router calls Gemini (`gemini-2.5-flash`) with `GEMINI_API_KEY`.
+2. Host Router calls Gemini (`gemini-3.5-flash-lite`, override with `ALEX_GEMINI_MODEL`) with `GEMINI_API_KEY`.
    - *(If Gemini returns 429/5xx/timeout, Router logs warning and automatically calls Groq `llama-3.3-70b-versatile` with `GROQ_API_KEY`.)*
 3. Host queues task `ID=1`:
    - `ACT=open_app:calc`

@@ -6,6 +6,8 @@
 #include "cpu.h"
 #include "fb.h"
 #include "keyboard.h"
+#include "clipboard.h"
+#include "kstat.h"
 #include "mouse.h"
 #include "net.h"
 #include "ports.h"
@@ -29,14 +31,16 @@ const AppMeta APP_META[static_cast<int>(AppId::Count)] = {
     {AppId::MyPC,        "My PC",           IconId::MyPC,        720, 460},
     {AppId::Terminal,    "Terminal",        IconId::Terminal,    680, 420},
     {AppId::Browser,     "Browser",         IconId::Browser,     760, 480},
-    {AppId::Settings,    "Settings",        IconId::Settings,    640, 430},
+    {AppId::Settings,    "Settings",        IconId::Settings,    700, 520},
     {AppId::TaskMgr,     "Task Manager",    IconId::TaskMgr,     600, 390},
-    {AppId::Security,    "Security Center", IconId::Security,    600, 400},
+    {AppId::Security,    "Security Center", IconId::Security,    780, 520},
     {AppId::AppMgr,      "App Manager",     IconId::AppMgr,      520, 320},
     {AppId::Editor,      "Text Editor",     IconId::Editor,      620, 400},
     {AppId::Calc,        "Calculator",      IconId::Calc,        300, 300},
     {AppId::Recovery,    "Recovery",        IconId::Recovery,    600, 380},
     {AppId::ImageViewer, "Image Viewer",    IconId::ImageViewer, 580, 420},
+    {AppId::Assistant,   "Alex",            IconId::Assistant,   540, 400},
+    {AppId::Diagnostics, "Diagnostics",     IconId::Diagnostics, 780, 520},
 };
 
 constexpr int NUM_APPS = static_cast<int>(AppId::Count);
@@ -80,9 +84,41 @@ int drag_win = -1, win_off_x = 0, win_off_y = 0;
 int resize_win = -1, res_start_x = 0, res_start_y = 0, res_base_w = 0, res_base_h = 0;
 uint32_t shot_seq = 1;
 bool exit_to_cli = false;
+int cur_desk = 0;
+bool clip_open = false;
+
+// Drag-and-drop state: offered on press, active once the pointer travels 8 px.
+char drag_path[FS_MAX_NAME + 1] = "";
+int drag_src = -1, drag_sx = 0, drag_sy = 0;
+bool drag_active = false;
+
+struct Shortcut { const char* name; int key; };
+Shortcut shortcuts[] = {
+    {"Start menu", KEY_SUPER},
+    {"Search", KEY_CTRL | ' '},
+    {"Switch window", KEY_ALT | '\t'},
+    {"Snap window left", KEY_ALT | KEY_LEFT},
+    {"Snap window right", KEY_ALT | KEY_RIGHT},
+    {"Maximize / restore", KEY_ALT | KEY_UP},
+    {"Minimize window", KEY_ALT | KEY_DOWN},
+    {"Close window", KEY_CTRL | 'w'},
+    {"Next desktop", KEY_CTRL | KEY_ALT | KEY_RIGHT},
+    {"Previous desktop", KEY_CTRL | KEY_ALT | KEY_LEFT},
+    {"Lock screen", KEY_CTRL | KEY_ALT | 'l'},
+    {"Open Terminal", KEY_CTRL | KEY_ALT | 't'},
+    {"Open Alex", KEY_CTRL | KEY_ALT | 'a'},
+    {"Open Diagnostics", KEY_CTRL | KEY_ALT | 'd'},
+    {"Take screenshot", KEY_CTRL | KEY_ALT | 's'},
+    {"Clipboard history", KEY_CTRL | KEY_ALT | 'v'},
+};
+constexpr int NUM_SHORTCUTS = sizeof(shortcuts) / sizeof(shortcuts[0]);
+int capture_idx = -1;
+uint32_t autolock_minutes = 10;
+uint32_t last_input_tick = 0;
 bool recovery_standalone = false;
 
 constexpr int TITLE_H = 28;
+constexpr int START_ROW = 34, START_TILE_H = 30;  // 7 launcher rows fit above "Recent:" (y+328)
 
 void serial_line(const char* s) {
     while (s && *s) serial_putc(*s++);
@@ -96,10 +132,13 @@ void os_reboot() {
     cpu_halt();
 }
 
+bool on_desk(const Window& w) { return w.used && w.desk == cur_desk; }
+bool visible(const Window& w) { return on_desk(w) && !w.minimized; }
+
 int top_window_index() {
     int best = -1, best_z = -1;
     for (int i = 0; i < MAX_WINDOWS; i++) {
-        if (windows[i].used && !windows[i].minimized && windows[i].z_order > best_z) {
+        if (visible(windows[i]) && windows[i].z_order > best_z) {
             best_z = windows[i].z_order;
             best = i;
         }
@@ -127,7 +166,7 @@ void push_recent(AppId app) {
 }
 
 void close_overlays() {
-    start_open = search_open = notif_open = calendar_open = ctx_open = false;
+    start_open = search_open = notif_open = calendar_open = ctx_open = clip_open = false;
 }
 
 void init_icons() {
@@ -137,6 +176,43 @@ void init_icons() {
         icons[i].x = 20 + col * 92;
         icons[i].y = 20 + row * 96;
     }
+}
+
+void save_geometry(Window& w) {
+    if (w.maximized || w.snapped) return;
+    w.saved_x = w.x; w.saved_y = w.y; w.saved_w = w.w; w.saved_h = w.h;
+}
+
+void restore_geometry(Window& w) {
+    w.x = w.saved_x; w.y = w.saved_y; w.w = w.saved_w; w.h = w.saved_h;
+    w.maximized = w.snapped = false;
+}
+
+void toggle_maximize(Window& w) {
+    if (w.maximized) { restore_geometry(w); return; }
+    save_geometry(w);
+    w.x = 0; w.y = 0; w.w = fb_width(); w.h = fb_height() - TASKBAR_H;
+    w.maximized = true; w.snapped = false;
+}
+
+void snap(Window& w, bool right) {
+    save_geometry(w);
+    int half = fb_width() / 2;
+    w.x = right ? half : 0; w.y = 0; w.w = half; w.h = fb_height() - TASKBAR_H;
+    w.snapped = true; w.maximized = false;
+}
+
+void switch_desk(int d) {
+    cur_desk = (d % DESKTOPS + DESKTOPS) % DESKTOPS;
+    close_overlays();
+}
+
+void cycle_windows() {  // Alt+Tab: raise the window that has been at the back longest
+    int pick = -1;
+    for (int i = 0; i < MAX_WINDOWS; i++) {
+        if (on_desk(windows[i]) && (pick < 0 || windows[i].z_order < windows[pick].z_order)) pick = i;
+    }
+    if (pick >= 0) focus_window(pick);
 }
 
 void draw_auth_screen(bool is_lock) {
@@ -268,7 +344,7 @@ void draw_windows() {
     const Theme& t = gfx_theme();
     int top = top_window_index();
     int order[MAX_WINDOWS], count = 0;
-    for (int i = 0; i < MAX_WINDOWS; i++) if (windows[i].used && !windows[i].minimized) order[count++] = i;
+    for (int i = 0; i < MAX_WINDOWS; i++) if (visible(windows[i])) order[count++] = i;
     for (int i = 0; i < count; i++) {
         for (int j = i + 1; j < count; j++) {
             if (windows[order[j]].z_order < windows[order[i]].z_order) {
@@ -305,6 +381,9 @@ void draw_windows() {
     }
 }
 
+constexpr int PINNED_X = 256;  // after Start, Search and the Alex pill
+constexpr int PILLS_END = 1024 - 322;  // running-app pills stop before the desktop switcher
+constexpr int PILL_W = 80;
 constexpr AppId PINNED_APPS[5] = {
     AppId::MyPC, AppId::Terminal, AppId::Browser, AppId::Settings, AppId::ImageViewer
 };
@@ -319,8 +398,14 @@ void draw_taskbar() {
     gfx_draw_icon(14, ty + 14, 16, IconId::AppMgr);
     ui_btn(96, ty + 7, 72, 30, "Search", search_open);
 
+    // Alex pill: status strip is muted (bridge off), accent (ready) or success (working)
+    const char* badge = alex_badge();
+    ui_btn(176, ty + 7, 72, 30, "    Alex");
+    gfx_draw_icon(184, ty + 14, 16, IconId::Assistant);
+    gfx_fill_rect(188, ty + 34, 48, 2, badge[5] == 'O' ? t.text_muted : badge[5] == 'R' ? t.accent : t.success);
+
     // Pinned quick-launch icons
-    int x = 176;
+    int x = PINNED_X;
     for (int p = 0; p < 5; p++) {
         bool hov = ui_in(ui_cursor_x, ui_cursor_y, x, ty + 7, 32, 30);
         gfx_round_rect(x, ty + 7, 32, 30, 3, hov ? t.surface_hover : t.surface_alt,
@@ -332,14 +417,19 @@ void draw_taskbar() {
     // Running windows with Windows 11-style active underline
     x += 6;
     int top = top_window_index();
-    for (int i = 0; i < MAX_WINDOWS && x < w - 266; i++) {
-        if (!windows[i].used) continue;
+    for (int i = 0; i < MAX_WINDOWS && x <= PILLS_END - PILL_W; i++) {
+        if (!on_desk(windows[i])) continue;
         bool is_top = (i == top && !windows[i].minimized);
-        ui_btn(x, ty + 7, 88, 30, windows[i].title, false, false, is_top);
-        gfx_fill_rect(x + 12, ty + 34, is_top ? 64 : 16, is_top ? 3 : 2,
+        ui_btn(x, ty + 7, PILL_W, 30, windows[i].title, false, false, is_top);
+        gfx_fill_rect(x + 12, ty + 34, is_top ? PILL_W - 24 : 16, is_top ? 3 : 2,
                       is_top ? t.accent : t.text_muted);
-        x += 92;
+        x += PILL_W + 4;
     }
+
+    // Virtual desktop switcher: click cycles 1..4 (Ctrl+Alt+Left/Right also switch)
+    char dk[8]; int dp = 0;
+    ui_fmt_s(dk, dp, 8, "Desk "); ui_fmt_u(dk, dp, 8, static_cast<uint32_t>(cur_desk + 1));
+    ui_btn(w - 316, ty + 7, 60, 30, dk);
 
     // System tray: Net, Audio, Screenshot, Notifications, RTC Clock
     int tx = w - 252;
@@ -386,12 +476,12 @@ void draw_start_menu() {
     gfx_draw_text(mx + 14, my + 58, "Applications", t.text_muted);
     for (int i = 0; i < NUM_APPS; i++) {
         int col = i % 2, row = i / 2;
-        int bx = mx + 12 + col * 184, by = my + 80 + row * 40;
-        bool hov = ui_in(ui_cursor_x, ui_cursor_y, bx, by, 178, 34);
-        gfx_round_rect(bx, by, 178, 34, 4, hov ? t.surface_hover : t.surface_alt,
+        int bx = mx + 12 + col * 184, by = my + 80 + row * START_ROW;
+        bool hov = ui_in(ui_cursor_x, ui_cursor_y, bx, by, 178, START_TILE_H);
+        gfx_round_rect(bx, by, 178, START_TILE_H, 4, hov ? t.surface_hover : t.surface_alt,
                        hov ? t.border_focus : t.border);
-        gfx_draw_icon(bx + 8, by + 6, 20, APP_META[i].icon);
-        gfx_draw_text(bx + 34, by + 9, APP_META[i].name, t.text);
+        gfx_draw_icon(bx + 8, by + 5, 20, APP_META[i].icon);
+        gfx_draw_text(bx + 34, by + 7, APP_META[i].name, t.text);
     }
 
     gfx_draw_text(mx + 14, my + 328, "Recent:", t.text_muted);
@@ -512,6 +602,50 @@ void draw_notifications_and_extras() {
     }
 }
 
+constexpr int CLIP_W = 380, CLIP_H = 300;
+
+void draw_clipboard() {
+    if (!clip_open) return;
+    const Theme& t = gfx_theme();
+    int x = (fb_width() - CLIP_W) / 2, y = fb_height() - TASKBAR_H - CLIP_H - 6;
+    gfx_shadow_rect(x, y, CLIP_W, CLIP_H);
+    gfx_round_rect(x, y, CLIP_W, CLIP_H, 6, t.surface, t.border_focus);
+    gfx_draw_text(x + 12, y + 10, "Clipboard history", t.text);
+    gfx_draw_text(x + 12, y + 30, "Click to copy again. Secrets are skipped.", t.text_muted, (CLIP_W - 24) / FONT_W);
+    int n = clip_history_count();
+    for (int i = 0; i < n && i < 6; i++) ui_btn(x + 12, y + 54 + i * 30, CLIP_W - 24, 26, clip_history_at(i));
+    if (n == 0) gfx_draw_text(x + 12, y + 60, clip_retention() ? "Nothing copied yet" : "History is off", t.text_muted);
+    gfx_draw_text(x + 12, y + CLIP_H - 28, "Keep:", t.text_muted);
+    const int opts[3] = {0, 5, 10};
+    const char* lbl[3] = {"Off", "5", "10"};
+    for (int i = 0; i < 3; i++) ui_btn(x + 60 + i * 50, y + CLIP_H - 34, 44, 24, lbl[i], false, false, clip_retention() == opts[i]);
+    ui_btn(x + CLIP_W - 118, y + CLIP_H - 34, 106, 24, "Clear", false, true);
+}
+
+bool click_clipboard(int ex, int ey) {
+    int x = (fb_width() - CLIP_W) / 2, y = fb_height() - TASKBAR_H - CLIP_H - 6;
+    if (!ui_in(ex, ey, x, y, CLIP_W, CLIP_H)) { clip_open = false; return false; }
+    for (int i = 0; i < clip_history_count() && i < 6; i++) {
+        if (ui_in(ex, ey, x + 12, y + 54 + i * 30, CLIP_W - 24, 26)) { clip_restore(i); clip_open = false; return true; }
+    }
+    const int opts[3] = {0, 5, 10};
+    for (int i = 0; i < 3; i++) if (ui_in(ex, ey, x + 60 + i * 50, y + CLIP_H - 34, 44, 24)) clip_set_retention(opts[i]);
+    if (ui_in(ex, ey, x + CLIP_W - 118, y + CLIP_H - 34, 106, 24)) clip_clear_history();
+    return true;
+}
+
+void draw_drag_ghost() {
+    if (!drag_active) return;
+    const Theme& t = gfx_theme();
+    const char* name = drag_path;
+    for (const char* p = drag_path; *p; p++) if (*p == '/') name = p + 1;
+    int w = gfx_text_width(name) + 36;
+    gfx_alpha_rect(ui_cursor_x + 14, ui_cursor_y + 10, w, 26, t.surface, 220);
+    gfx_stroke_rect(ui_cursor_x + 14, ui_cursor_y + 10, w, 26, t.border_focus);
+    gfx_draw_icon(ui_cursor_x + 20, ui_cursor_y + 15, 16, IconId::File);
+    gfx_draw_text(ui_cursor_x + 42, ui_cursor_y + 15, name, t.text);
+}
+
 void render_scene() {
     if (!auth_is_logged_in()) {
         if (recovery_standalone) {
@@ -539,6 +673,8 @@ void render_scene() {
         draw_start_menu();
         draw_global_search();
         draw_notifications_and_extras();
+        draw_clipboard();
+        draw_drag_ghost();
         if (auth_is_locked()) draw_auth_screen(true);
     }
 }
@@ -600,7 +736,31 @@ void handle_mouse(const MouseEvent& ev) {
         return;
     }
 
-    if (ev.released & 1) { drag_icon = -1; drag_win = -1; resize_win = -1; }
+    if (ev.released & 1) {
+        // Edge snapping: release a dragged window at the left/right edge or the top.
+        if (drag_win >= 0 && windows[drag_win].used && !windows[drag_win].maximized) {
+            if (ev.x <= 2) snap(windows[drag_win], false);
+            else if (ev.x >= fb_width() - 3) snap(windows[drag_win], true);
+            else if (ev.y <= 2) toggle_maximize(windows[drag_win]);
+        }
+        if (drag_active) {
+            int target = -1, tz = -1;
+            for (int i = 0; i < MAX_WINDOWS; i++) {
+                if (i != drag_src && visible(windows[i]) && windows[i].z_order > tz &&
+                    ui_in(ev.x, ev.y, windows[i].x, windows[i].y, windows[i].w, windows[i].h)) {
+                    target = i; tz = windows[i].z_order;
+                }
+            }
+            if (target >= 0) { focus_window(target); app_drop(windows[target], drag_path); }
+        }
+        drag_active = false; drag_path[0] = '\0';
+        drag_icon = -1; drag_win = -1; resize_win = -1;
+    }
+    if ((ev.buttons & 1) && drag_path[0] && !drag_active) {
+        int dx = ev.x - drag_sx, dy = ev.y - drag_sy;
+        if (dx * dx + dy * dy > 64) drag_active = true;
+    }
+    if (drag_active) return;
     if ((ev.buttons & 1) && resize_win >= 0 && windows[resize_win].used && !windows[resize_win].maximized) {
         int nw = res_base_w + (ev.x - res_start_x);
         int nh = res_base_h + (ev.y - res_start_y);
@@ -630,6 +790,7 @@ void handle_mouse(const MouseEvent& ev) {
 
     if (!(ev.pressed & 3)) return;
     bool left = (ev.pressed & 1) != 0, right = (ev.pressed & 2) != 0;
+    if (clip_open && left && click_clipboard(ev.x, ev.y)) return;
 
     // Context menu
     if (ctx_open && left) {
@@ -659,8 +820,8 @@ void handle_mouse(const MouseEvent& ev) {
             if (ui_in(ev.x, ev.y, mx + mw - 144, my + 11, 64, 26)) { close_overlays(); auth_lock(); serial_line("desktop: locked\n"); return; }
             if (ui_in(ev.x, ev.y, mx + mw - 74, my + 11, 64, 26)) { close_overlays(); auth_logout(); return; }
             for (int i = 0; i < NUM_APPS; i++) {
-                int bx = mx + 12 + (i % 2) * 184, by = my + 80 + (i / 2) * 40;
-                if (ui_in(ev.x, ev.y, bx, by, 178, 34)) { close_overlays(); desktop_open_app(static_cast<AppId>(i)); return; }
+                int bx = mx + 12 + (i % 2) * 184, by = my + 80 + (i / 2) * START_ROW;
+                if (ui_in(ev.x, ev.y, bx, by, 178, START_TILE_H)) { close_overlays(); desktop_open_app(static_cast<AppId>(i)); return; }
             }
             for (int i = 0; i < 3; i++) {
                 if (ui_in(ev.x, ev.y, mx + 14 + i * 120, my + 348, 114, 24)) {
@@ -720,21 +881,23 @@ void handle_mouse(const MouseEvent& ev) {
         close_overlays();
         if (ui_in(ev.x, ev.y, 8, ty + 7, 82, 30)) { start_open = !was_start; return; }
         if (ui_in(ev.x, ev.y, 96, ty + 7, 72, 30)) { search_open = !was_search; return; }
-        int px = 176;
+        if (ui_in(ev.x, ev.y, 176, ty + 7, 72, 30)) { desktop_open_app(AppId::Assistant); return; }
+        int px = PINNED_X;
         for (int p = 0; p < 5; p++) {
             if (ui_in(ev.x, ev.y, px, ty + 7, 32, 30)) { desktop_open_app(PINNED_APPS[p]); return; }
             px += 36;
         }
         int rx = px + 6;
-        for (int i = 0; i < MAX_WINDOWS && rx < w - 266; i++) {
-            if (!windows[i].used) continue;
-            if (ui_in(ev.x, ev.y, rx, ty + 7, 88, 30)) {
+        for (int i = 0; i < MAX_WINDOWS && rx <= PILLS_END - PILL_W; i++) {
+            if (!on_desk(windows[i])) continue;
+            if (ui_in(ev.x, ev.y, rx, ty + 7, PILL_W, 30)) {
                 if (i == top_window_index() && !windows[i].minimized) windows[i].minimized = true;
                 else focus_window(i);
                 return;
             }
-            rx += 92;
+            rx += PILL_W + 4;
         }
+        if (ui_in(ev.x, ev.y, w - 316, ty + 7, 60, 30)) { switch_desk(cur_desk + 1); return; }
         int tx = w - 252;
         if (ui_in(ev.x, ev.y, tx, ty + 7, 28, 30)) { desktop_open_settings_tab(4); return; }
         if (ui_in(ev.x, ev.y, tx + 32, ty + 7, 28, 30)) { audio_set_muted(!audio_is_muted()); return; }
@@ -754,7 +917,7 @@ void handle_mouse(const MouseEvent& ev) {
     int best = -1, best_z = -1;
     for (int i = 0; i < MAX_WINDOWS; i++) {
         const Window& win = windows[i];
-        if (win.used && !win.minimized && ui_in(ev.x, ev.y, win.x, win.y, win.w, win.h) && win.z_order > best_z) {
+        if (visible(win) && ui_in(ev.x, ev.y, win.x, win.y, win.w, win.h) && win.z_order > best_z) {
             best_z = win.z_order;
             best = i;
         }
@@ -764,18 +927,14 @@ void handle_mouse(const MouseEvent& ev) {
         Window& win = windows[best];
         if (left && ui_in(ev.x, ev.y, win.x, win.y, win.w, TITLE_H)) {
             if (ui_in(ev.x, ev.y, win.x + win.w - 84, win.y + 4, 24, 20)) { win.minimized = true; return; }
-            if (ui_in(ev.x, ev.y, win.x + win.w - 56, win.y + 4, 24, 20)) {
-                if (!win.maximized) {
-                    win.saved_x = win.x; win.saved_y = win.y; win.saved_w = win.w; win.saved_h = win.h;
-                    win.x = 0; win.y = 0; win.w = fb_width(); win.h = fb_height() - TASKBAR_H;
-                    win.maximized = true;
-                } else {
-                    win.x = win.saved_x; win.y = win.saved_y; win.w = win.saved_w; win.h = win.saved_h;
-                    win.maximized = false;
-                }
-                return;
-            }
+            if (ui_in(ev.x, ev.y, win.x + win.w - 56, win.y + 4, 24, 20)) { toggle_maximize(win); return; }
             if (ui_in(ev.x, ev.y, win.x + win.w - 28, win.y + 4, 24, 20)) { win.used = false; return; }
+            if (win.snapped) {
+                int fx = ev.x - win.saved_w / 2;
+                restore_geometry(win);
+                win.x = fx < 0 ? 0 : fx;
+                win.y = 0;
+            }
             drag_win = best;
             win_off_x = ev.x - win.x;
             win_off_y = ev.y - win.y;
@@ -787,6 +946,7 @@ void handle_mouse(const MouseEvent& ev) {
             res_base_w = win.w; res_base_h = win.h;
             return;
         }
+        drag_src = best; drag_sx = ev.x; drag_sy = ev.y;
         app_click(win, ev.x - (win.x + 1), ev.y - (win.y + TITLE_H + 1), win.w - 2, win.h - TITLE_H - 2, right);
         return;
     }
@@ -814,6 +974,27 @@ void handle_mouse(const MouseEvent& ev) {
     if (right) { ctx_open = true; ctx_x = ev.x; ctx_y = ev.y; }
 }
 
+void run_shortcut(int i) {
+    int top = top_window_index();
+    switch (i) {
+        case 0: { bool was = start_open; close_overlays(); start_open = !was; break; }
+        case 1: { bool was = search_open; close_overlays(); search_open = !was; break; }
+        case 2: cycle_windows(); break;
+        case 3: case 4: if (top >= 0) snap(windows[top], i == 4); break;
+        case 5: if (top >= 0) toggle_maximize(windows[top]); break;
+        case 6: if (top >= 0) windows[top].minimized = true; break;
+        case 7: if (top >= 0) windows[top].used = false; break;
+        case 8: switch_desk(cur_desk + 1); break;
+        case 9: switch_desk(cur_desk - 1); break;
+        case 10: auth_lock(); serial_line("desktop: locked\n"); break;
+        case 11: desktop_open_app(AppId::Terminal); break;
+        case 12: desktop_open_app(AppId::Assistant); break;
+        case 13: desktop_open_app(AppId::Diagnostics); break;
+        case 14: { char sp[FS_MAX_NAME + 1]; if (desktop_take_screenshot(sp, sizeof(sp))) desktop_open_image_file(sp); break; }
+        default: clip_open = !clip_open; break;
+    }
+}
+
 void handle_key(int key) {
     if (!auth_is_logged_in() || auth_is_locked()) {
         if (!auth_is_logged_in() && recovery_standalone) {
@@ -824,6 +1005,15 @@ void handle_key(int key) {
         if (key == '\n') submit_auth(is_lock);
         else ui_type_char(login_pass, sizeof(login_pass), key);
         return;
+    }
+    if (capture_idx >= 0) {  // rebinding from Settings > Keyboard
+        if (key == 27) { capture_idx = -1; return; }
+        // A plain printable key would fire while typing, so a shortcut needs a modifier or a special key.
+        if ((key & KEY_MODS) || key >= KEY_UP) { shortcuts[capture_idx].key = key; capture_idx = -1; }
+        return;
+    }
+    for (int i = 0; i < NUM_SHORTCUTS; i++) {
+        if (shortcuts[i].key == key) { run_shortcut(i); return; }
     }
     if (search_open) {
         if (key == 27) { search_open = false; return; }
@@ -840,6 +1030,7 @@ void handle_key(int key) {
         ui_type_char(search_query, sizeof(search_query), key);
         return;
     }
+    if (clip_open && key == 27) { clip_open = false; return; }
     if (key == 27) { close_overlays(); return; }
     int top = top_window_index();
     if (top >= 0) {
@@ -866,6 +1057,7 @@ void desktop_open_app(AppId app) {
     push_recent(app);
     for (int i = 0; i < MAX_WINDOWS; i++) {
         if (windows[i].used && windows[i].app == app) {
+            cur_desk = windows[i].desk;
             focus_window(i);
             return;
         }
@@ -874,6 +1066,7 @@ void desktop_open_app(AppId app) {
         if (!windows[i].used) {
             windows[i] = {};
             windows[i].used = true;
+            windows[i].desk = cur_desk;
             windows[i].app = app;
             windows[i].title = APP_META[id].name;
             windows[i].w = APP_META[id].def_w;
@@ -896,6 +1089,43 @@ void desktop_open_settings_tab(int tab) {
 }
 
 void desktop_request_exit_to_cli() { exit_to_cli = true; }
+
+int desktop_shortcut_count() { return NUM_SHORTCUTS; }
+const char* desktop_shortcut_name(int i) { return i >= 0 && i < NUM_SHORTCUTS ? shortcuts[i].name : ""; }
+int desktop_shortcut_key(int i) { return i >= 0 && i < NUM_SHORTCUTS ? shortcuts[i].key : 0; }
+void desktop_shortcut_capture(int i) { capture_idx = (i >= 0 && i < NUM_SHORTCUTS) ? i : -1; }
+int desktop_shortcut_capturing() { return capture_idx; }
+
+void desktop_key_name(int key, char* out, int cap) {
+    int p = 0;
+    out[0] = '\0';
+    if (key & KEY_CTRL) ui_fmt_s(out, p, cap, "Ctrl+");
+    if (key & KEY_ALT) ui_fmt_s(out, p, cap, "Alt+");
+    int k = key & ~KEY_MODS;
+    static const struct { int key; const char* name; } NAMES[] = {
+        {KEY_UP, "Up"}, {KEY_DOWN, "Down"}, {KEY_LEFT, "Left"}, {KEY_RIGHT, "Right"}, {KEY_HOME, "Home"},
+        {KEY_END, "End"}, {KEY_DELETE, "Del"}, {KEY_SUPER, "Super"}, {' ', "Space"}, {'\t', "Tab"}, {'\n', "Enter"}};
+    for (const auto& n : NAMES) if (n.key == k) { ui_fmt_s(out, p, cap, n.name); return; }
+    if (k >= 'a' && k <= 'z') { char c[2] = {static_cast<char>(k - 32), 0}; ui_fmt_s(out, p, cap, c); return; }
+    if (k > ' ' && k < 0x7F) { char c[2] = {static_cast<char>(k), 0}; ui_fmt_s(out, p, cap, c); return; }
+    ui_fmt_u(out, p, cap, static_cast<uint32_t>(k));
+}
+
+void desktop_offer_drag(const char* path) {
+    shell_copy(drag_path, sizeof(drag_path), path);
+    drag_active = false;
+}
+
+AppId desktop_focused_app() {
+    int top = top_window_index();
+    return top >= 0 ? windows[top].app : AppId::Count;
+}
+uint32_t desktop_autolock_minutes() { return autolock_minutes; }
+void desktop_set_autolock_minutes(uint32_t minutes) {
+    autolock_minutes = minutes;
+    last_input_tick = timer_ticks();
+    audit_log("AUTOLOCK_SET", minutes ? "enabled" : "disabled");
+}
 
 bool desktop_take_screenshot(char* out_path, int cap) {
     render_scene();
@@ -941,7 +1171,7 @@ bool desktop_take_screenshot(char* out_path, int cap) {
 }
 
 void desktop_run() {
-    if (!fb_init(1024, 768)) {
+    if (!fb_active() && !fb_init(1024, 768)) {
         kprintf("Graphics framebuffer unavailable; staying in CLI.\n");
         return;
     }
@@ -954,6 +1184,7 @@ void desktop_run() {
     close_overlays();
     desktop_notify("TriOS Desktop", "Welcome! Sign in to begin.");
 
+    last_input_tick = timer_ticks();
     render_all();
     fb_present();
     serial_line("desktop: fb ready\n");
@@ -966,15 +1197,29 @@ void desktop_run() {
             return;
         }
         net_poll();
-        bool dirty = false;
+        bool was_online = alex_online();
+        alex_tick();
+        diag_sample();
+        clip_tick();
+        bool dirty = was_online != alex_online();
         MouseEvent mev;
         while (mouse_poll(&mev)) {
             handle_mouse(mev);
             dirty = true;
+            last_input_tick = timer_ticks();
         }
         int key;
         while ((key = keyboard_poll()) != 0) {
             handle_key(key);
+            dirty = true;
+            last_input_tick = timer_ticks();
+        }
+        // Session expiry: an unattended signed-in desktop locks itself.
+        if (autolock_minutes && auth_is_logged_in() && !auth_is_locked() &&
+            timer_ticks() - last_input_tick > autolock_minutes * 60 * 100) {
+            auth_lock();
+            audit_log("SESSION_EXPIRED", "idle timeout");
+            serial_line("desktop: locked\n");
             dirty = true;
         }
         if (timer_ticks() - last_refresh >= 25) {
@@ -985,6 +1230,6 @@ void desktop_run() {
             render_all();
             fb_present();
         }
-        cpu_wait();
+        kstat_idle_wait(cpu_wait);
     }
 }

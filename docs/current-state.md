@@ -12,14 +12,20 @@
 - Windows/Ubuntu-style Desktop Environment & 11 Native Apps (`kernel/gui/`): Hover states, corner-resizable/maximizable windows, Login/Lock screens with RTC clock, Desktop icons & context menu, Taskbar (Start icon, Search, 5 pinned apps, active window indicator, Net/Audio/Screenshot/Bell tray, RTC Clock+Calendar), Start Menu, Global Search, Notification Center, **My PC** (sidebar, breadcrumbs, scroll, file ops, `.bmp`/`.elf` launch), **Terminal** (quick chips, colored `user@trios:/cwd$` prompt, Tab completion, scroll), **Browser** (`about:home` + real `http://` + scroll), **Settings** (11 tabs, 4 wallpapers incl. Ubuntu Sunset, 4 accent colors), **Task Manager** (%CPU, RAM/Disk/Net, ELF launch), **Security Center**, **App Manager**, **Text Editor**, **Calculator**, **Image Viewer** (`pics/trios.bmp` + live BMP parser), **Screenshot Utility**, and **Recovery** (isolated pre-login read-only diagnostics)
 - Semester-project docs incl. [Viva guide](viva.md)
 
+## Added in V3 (branch `feat/alex-assistant`)
+- **Alex** voice assistant (taskbar pill, `Ctrl+Alt+A`) with host bridge `tools/alex_bridge.py` (Gemini → Groq → local rules, Whisper speech-to-text, OS text-to-speech); state-changing commands need an Allow click; every action audited
+- Boot splash with real init stages; System Diagnostics app; Security Center with measured boot, FIM, firewall, event search, auto-lock
+- Priority scheduling (`nice`), kernel counters, `diag`, `fw`, `integrity`, `fim` commands
+- Desktop: rebindable shortcuts (Ctrl/Alt/Super), window snapping, 4 virtual desktops, clipboard history with privacy rules, drag-and-drop from My PC
+
 ## Still Outside Scope (Virtual QEMU Semester Project)
 - **TLS / HTTPS (`SEC-14`) & Full JS/CSS Engine:** Browser runs plaintext `http://` over `e1000` SLIRP cleanly; sites enforcing HTTPS require a future mbedTLS + X.509 integration
 - **Physical Hardware:** Virtual QEMU execution target only (`qemu-system-i386`); no bare-metal UEFI, USB, AHCI, or ACPI power management
 
 ## Tests
-**34/34 automated QEMU + QMP tests pass** via `make test` (`test_boot` through `test_desktop_apps_and_recovery_security`).
+**37/37 automated QEMU + QMP tests pass** via `make test`, plus 13 bridge unit tests (`python tools/test_alex_bridge.py`). See [TESTING.md](../TESTING.md).
 
 ## Known limits
-- The kernel binary limit is `458,752` bytes (currently `168,500` bytes)
+- The kernel binary limit is `458,752` bytes (currently `258,664` bytes)
 - `TRFS v2` holds up to 64 files/folders of 64 KB each, normalized path <= 47 chars, persisted at LBA `1024+` inside the 2 MB image
 - US keyboard layout only; numeric keypad digits are ignored

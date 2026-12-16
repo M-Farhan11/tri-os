@@ -1,0 +1,162 @@
+"""Unit tests for the Alex host bridge: routing, failover, validation, queue. No network, no API cost.
+
+    python tools/test_alex_bridge.py
+"""
+import json
+import os
+import sys
+import unittest
+import urllib.error
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import alex_bridge as ab  # noqa: E402
+
+CALC = json.dumps({"actions": [{"op": "open_app", "app": "calc"}, {"op": "calc_seq", "keys": "C2+2="}],
+                   "reply": "{user}, 2 + 2 is equal to {result}."})
+
+
+def ok(text):
+    return lambda prompt: text
+
+
+def fail(code):
+    def f(prompt):
+        raise urllib.error.HTTPError("u", code, "err", {}, None)
+    return f
+
+
+class RouterTests(unittest.TestCase):
+    def test_gemini_primary(self):
+        r = ab.Router([("gemini", ok(CALC)), ("groq", ok(CALC))])
+        provider, actions, _ = r.route("open calculator, 2 plus 2")
+        self.assertEqual(provider, "gemini")
+        self.assertEqual(actions, ["open_app:calc", "calc_seq:C2+2="])
+
+    def test_failover_to_groq_on_429(self):
+        r = ab.Router([("gemini", fail(429)), ("groq", ok(CALC))])
+        self.assertEqual(r.route("2 plus 2")[0], "groq")
+
+    def test_failover_on_bad_json(self):
+        r = ab.Router([("gemini", ok("not json")), ("groq", ok(CALC))])
+        self.assertEqual(r.route("2 plus 2")[0], "groq")
+
+    def test_both_down_uses_local_rules(self):
+        r = ab.Router([("gemini", fail(503)), ("groq", fail(500))])
+        provider, actions, reply = r.route("Hey Alex open calculator, sum of 2 plus 2")
+        self.assertEqual(provider, "local")
+        self.assertEqual(actions, ["calc_seq:C2+2="])
+        self.assertIn("{result}", reply)
+
+    def test_both_down_and_no_rule_is_graceful(self):
+        r = ab.Router([("gemini", fail(503)), ("groq", fail(500))])
+        provider, actions, reply = r.route("compose a symphony")
+        self.assertEqual((provider, actions), ("local", []))
+        self.assertTrue(reply)
+
+    def test_circuit_breaker_skips_gemini(self):
+        calls = []
+        def g(prompt):
+            calls.append(1)
+            raise TimeoutError()
+        r = ab.Router([("gemini", g), ("groq", ok(CALC))])
+        for _ in range(5):
+            r.route("x")
+        self.assertEqual(len(calls), 3)
+
+
+class WakeTests(unittest.TestCase):
+    def test_wake_phrase_variants(self):
+        for heard in ("Hey Alex, open terminal", "Hey, Alexa, open terminal", "alex open terminal"):
+            m = ab.WAKE.match(heard)
+            self.assertTrue(m, heard)
+            self.assertEqual(heard[m.end():], "open terminal")
+        self.assertIsNone(ab.WAKE.match("Alexander opened it"))
+
+    def test_find_wake_after_greeting(self):
+        self.assertEqual(ab.find_wake("Hello, hey Alex."), "")
+        self.assertEqual(ab.find_wake("Hey Alexa, open the terminal"), "open the terminal")
+        self.assertIsNone(ab.find_wake("how is the operating system going"))
+        self.assertIsNone(ab.find_wake("I was talking to my friend about Alex yesterday"))
+
+
+class ValidationTests(unittest.TestCase):
+    def test_rejects_unknown_op(self):
+        with self.assertRaises(ValueError):
+            ab.validate_plan({"actions": [{"op": "format_disk"}], "reply": "ok"})
+
+    def test_rejects_bad_calc_keys(self):
+        with self.assertRaises(ValueError):
+            ab.validate_plan({"actions": [{"op": "calc_seq", "keys": "2+2;rm"}]})
+
+    def test_rejects_https_and_path_escape(self):
+        with self.assertRaises(ValueError):
+            ab.validate_plan({"actions": [{"op": "browser_open", "url": "https://x.com"}]})
+        with self.assertRaises(ValueError):
+            ab.validate_plan({"actions": [{"op": "mypc_open", "dir": "../system"}]})
+
+    def test_settings_encoding(self):
+        actions, _ = ab.validate_plan({"actions": [{"op": "settings_display", "dark": 1, "wallpaper": 3,
+                                                    "accent": "orange"}]})
+        self.assertEqual(actions, ["settings_display:dark=1,wallpaper=3,accent=orange"])
+
+    def test_local_rules(self):
+        for text, expect in [("lock my screen", "lock_screen"), ("take a screenshot", "screenshot"),
+                             ("switch to dark mode", "settings_display:dark=1"),
+                             ("what is my ip address", "sys_status"), ("open the terminal", "open_app:terminal"),
+                             ("twelve times three", "calc_seq:C12*3=")]:
+            self.assertEqual(ab.validate_plan(ab.local_route(text))[0], [expect], text)
+
+
+class BridgeTests(unittest.TestCase):
+    def setUp(self):
+        self.spoken = []
+        os.environ.pop("ALEX_USER_NAME", None)
+        self.b = ab.Bridge(router=ab.Router([("gemini", ok(CALC))]), speak_fn=self.spoken.append)
+
+    def test_queue_wire_format_and_ack_speech(self):
+        self.assertIn("NONE", self.b.next_body("akif"))
+        self.b.handle_text("Hey Alex, open calculator and add 2 plus 2")
+        body = self.b.next_body("akif")
+        self.assertIn("ID=1\nPROVIDER=gemini\nHEARD=open calculator and add 2 plus 2\n", body)
+        self.assertIn("ACT=open_app:calc\nACT=calc_seq:C2+2=\nSAY=Akif, 2 + 2 is equal to {result}.\n", body)
+        self.b.ack(1, True, "4")
+        self.assertEqual(self.spoken, ["Akif, 2 + 2 is equal to 4."])
+
+    def test_locked_ack_explains(self):
+        self.b.next_body("admin")  # guest is polling
+        self.b.handle_text("open calculator")
+        self.b.next_body("admin")
+        self.b.ack(1, False, "locked")
+        self.assertIn("locked", self.spoken[0])
+
+
+    def test_question_is_spoken_at_once_not_twice(self):
+        b = ab.Bridge(router=ab.Router([("groq", ok('{"actions": [], "reply": "Fine, {user}."}'))]),
+                      speak_fn=self.spoken.append)
+        b.handle_text("how are you")
+        self.assertEqual(self.spoken, ["Fine, Admin."])
+        b.next_body("admin")
+        b.ack(1, True, "")
+        self.assertEqual(self.spoken, ["Fine, Admin."])
+
+    def test_offline_guest_is_reported(self):
+        self.b.handle_text("open calculator")
+        self.assertIn("not connected", self.spoken[0])
+
+
+class EnvTests(unittest.TestCase):
+    def test_env_file_beats_stale_environment(self):
+        import tempfile
+        with tempfile.NamedTemporaryFile("w", suffix=".env", delete=False) as f:
+            f.write("ALEX_TEST_KEY=new\n")
+        os.environ["ALEX_TEST_KEY"] = "old"
+        try:
+            self.assertEqual(ab.load_env(f.name), ["ALEX_TEST_KEY"])
+            self.assertEqual(os.environ["ALEX_TEST_KEY"], "new")
+        finally:
+            os.environ.pop("ALEX_TEST_KEY", None)
+            os.unlink(f.name)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

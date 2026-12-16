@@ -306,6 +306,21 @@ void gfx_draw_icon(int x, int y, int size, IconId id) {
             gfx_round_rect(x + 3, y + hs + 4, s - 6, s - hs - 6, 3, t.accent, 0);
             break;
         }
+        case IconId::Diagnostics:  // pulse line on a monitor
+            gfx_round_rect(x + 1, y + 3, s - 2, s - 8, 2, 0xFF0F172A, 0xFF475569);
+            gfx_fill_rect(x + 4, y + s / 2, s / 4, 2, 0xFF22C55E);
+            gfx_fill_rect(x + 4 + s / 4, y + 6, 2, s / 2 - 4, 0xFF22C55E);
+            gfx_fill_rect(x + 6 + s / 4, y + s / 2, s / 2 - 8, 2, 0xFF22C55E);
+            gfx_fill_rect(x + s / 2 - 1, y + s - 5, 2, 3, 0xFF475569);
+            break;
+        case IconId::Assistant: {  // microphone capsule on a stand: Alex voice agent
+            int mw = s / 3 + 1, mh = s / 2 + 1;
+            gfx_round_rect(x + (s - mw) / 2, y + 1, mw, mh, mw / 2, t.accent, 0);
+            gfx_stroke_rect(x + s / 4, y + mh / 2 + 1, s / 2, mh / 2 + 2, t.text);
+            gfx_fill_rect(x + s / 2 - 1, y + mh + 3, 2, s - mh - 6, t.text);
+            gfx_fill_rect(x + s / 3, y + s - 3, s / 3, 2, t.text);
+            break;
+        }
     }
 }
 
