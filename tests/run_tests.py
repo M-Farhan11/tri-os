@@ -664,6 +664,13 @@ def test_alex_assistant_executes_and_respects_lock(qemu, image):
                                 "SAY={user}, the answer is {result}.\n")
             ack = bridge.wait_ack()
             assert ack.get("ok") == "1" and ack.get("res") == "40", ack
+            # Window service: close the Calculator, then a second close reports it is not open.
+            bridge.plans.append("ID=4\nACT=window:close,calc\nSAY=Closed.\n")
+            ack = bridge.wait_ack()
+            assert ack.get("ok") == "1" and ack.get("res") == "calc", ack
+            bridge.plans.append("ID=5\nACT=window:close,calc\nSAY=x\n")
+            ack = bridge.wait_ack()
+            assert ack.get("ok") == "0" and "not open" in ack.get("res", ""), ack
             # Disallowed op is refused, not executed.
             bridge.plans.append("ID=2\nACT=format_disk:all\nSAY=x\n")
             ack = bridge.wait_ack()

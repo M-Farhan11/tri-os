@@ -93,15 +93,25 @@ bool cmd_is_safe(const char* cmd) {
 }
 
 bool open_app_by_name(const char* name) {
-    static const struct { const char* name; AppId id; } APPS[] = {
-        {"mypc", AppId::MyPC}, {"terminal", AppId::Terminal}, {"browser", AppId::Browser},
-        {"settings", AppId::Settings}, {"taskmgr", AppId::TaskMgr}, {"security", AppId::Security},
-        {"appmgr", AppId::AppMgr}, {"editor", AppId::Editor}, {"calc", AppId::Calc},
-        {"recovery", AppId::Recovery}, {"viewer", AppId::ImageViewer}, {"alex", AppId::Assistant}};
-    for (const auto& a : APPS) {
-        if (strcmp(name, a.name) == 0) { desktop_open_app(a.id); return true; }
-    }
-    return false;
+    AppId app = desktop_app_from_key(name);
+    if (app == AppId::Count) return false;
+    desktop_open_app(app);
+    return true;
+}
+
+// "close,calc" / "left,this" / "focus,settings": window op then app key ("this" = focused window).
+bool window_action(const char* arg, char* res, int cap) {
+    char op[12]; int n = 0;
+    while (arg[n] && arg[n] != ',' && n < 11) { op[n] = arg[n]; n++; }
+    op[n] = '\0';
+    const char* key = arg[n] == ',' ? arg + n + 1 : "this";
+    WinOp wop;
+    if (!desktop_winop_from_name(op, &wop)) { shell_copy(res, cap, "unknown window operation"); return false; }
+    AppId app = strcmp(key, "this") == 0 ? AppId::Count : desktop_app_from_key(key);
+    if (app == AppId::Count && strcmp(key, "this") != 0) { shell_copy(res, cap, "unknown app"); return false; }
+    if (!desktop_window_op(app, wop)) { shell_copy(res, cap, "that app is not open"); return false; }
+    shell_copy(res, cap, key);
+    return true;
 }
 
 void sys_status(char* res, int cap) {
@@ -157,6 +167,18 @@ bool run_action(const char* act, char* res, int cap, uint32_t id, const char* sa
         if (!open_app_by_name(arg)) { shell_copy(res, cap, "unknown app"); return false; }
         ui_fmt_s(line, lp, LOG_COLS, "Opened "); ui_fmt_s(line, lp, LOG_COLS, arg);
         shell_copy(res, cap, arg);
+    } else if (strcmp(op, "window") == 0) {
+        if (!window_action(arg, res, cap)) return false;
+        ui_fmt_s(line, lp, LOG_COLS, "Window "); ui_fmt_s(line, lp, LOG_COLS, arg);
+    } else if (strcmp(op, "desk") == 0) {
+        int d = static_cast<int>(parse_u32(arg));
+        if (strcmp(arg, "next") == 0) d = desktop_current_desk() + 1;
+        else if (strcmp(arg, "prev") == 0) d = desktop_current_desk() - 1;
+        else if (d < 1 || d > DESKTOPS) { shell_copy(res, cap, "desktop must be 1-4"); return false; }
+        desktop_set_desk(d);
+        int rp = 0;
+        ui_fmt_u(res, rp, cap, static_cast<uint32_t>(desktop_current_desk()));
+        ui_fmt_s(line, lp, LOG_COLS, "Switched to desktop "); ui_fmt_s(line, lp, LOG_COLS, res);
     } else if (strcmp(op, "calc_seq") == 0) {
         for (const char* k = arg; *k; k++) {
             bool ok = (*k >= '0' && *k <= '9') || *k == '+' || *k == '-' || *k == '*' || *k == '/' ||

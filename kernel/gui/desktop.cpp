@@ -27,6 +27,11 @@ struct AppMeta {
     int def_w, def_h;
 };
 
+// Short keys used by Alex and the shell; order matches AppId.
+const char* const APP_KEYS[static_cast<int>(AppId::Count)] = {
+    "mypc", "terminal", "browser", "settings", "taskmgr", "security", "appmgr", "editor",
+    "calc", "recovery", "viewer", "alex", "diag"};
+
 const AppMeta APP_META[static_cast<int>(AppId::Count)] = {
     {AppId::MyPC,        "My PC",           IconId::MyPC,        720, 460},
     {AppId::Terminal,    "Terminal",        IconId::Terminal,    680, 420},
@@ -1110,6 +1115,67 @@ void desktop_key_name(int key, char* out, int cap) {
     if (k > ' ' && k < 0x7F) { char c[2] = {static_cast<char>(k), 0}; ui_fmt_s(out, p, cap, c); return; }
     ui_fmt_u(out, p, cap, static_cast<uint32_t>(k));
 }
+
+AppId desktop_app_from_key(const char* key) {
+    for (int i = 0; i < static_cast<int>(AppId::Count); i++) {
+        if (strcmp(key, APP_KEYS[i]) == 0) return static_cast<AppId>(i);
+    }
+    return AppId::Count;
+}
+
+const char* desktop_app_key(AppId app) {
+    int i = static_cast<int>(app);
+    return i >= 0 && i < static_cast<int>(AppId::Count) ? APP_KEYS[i] : "";
+}
+
+bool desktop_winop_from_name(const char* name, WinOp* out) {
+    static const struct { const char* name; WinOp op; } OPS[] = {
+        {"close", WinOp::Close}, {"minimize", WinOp::Minimize}, {"maximize", WinOp::Maximize},
+        {"restore", WinOp::Restore}, {"focus", WinOp::Front}, {"left", WinOp::SnapLeft},
+        {"right", WinOp::SnapRight}};
+    for (const auto& o : OPS) {
+        if (strcmp(name, o.name) == 0) { *out = o.op; return true; }
+    }
+    return false;
+}
+
+bool desktop_window_op(AppId app, WinOp op) {
+    int idx = -1;
+    if (app == AppId::Count) idx = top_window_index();  // "this window"
+    for (int i = 0; i < MAX_WINDOWS && idx < 0; i++) {
+        if (windows[i].used && windows[i].app == app) idx = i;
+    }
+    if (idx < 0) return false;
+    Window& w = windows[idx];
+    if (op != WinOp::Close && op != WinOp::Minimize) { cur_desk = w.desk; focus_window(idx); }
+    switch (op) {
+        case WinOp::Close: w.used = false; break;
+        case WinOp::Minimize: w.minimized = true; break;
+        case WinOp::Maximize: if (!w.maximized) toggle_maximize(w); break;
+        case WinOp::Restore: if (w.maximized || w.snapped) restore_geometry(w); break;
+        case WinOp::Front: break;
+        case WinOp::SnapLeft: snap(w, false); break;
+        case WinOp::SnapRight: snap(w, true); break;
+    }
+    return true;
+}
+
+int desktop_describe_windows(char* out, int cap) {
+    int p = 0, top = top_window_index();
+    out[0] = '\0';
+    for (int i = 0; i < MAX_WINDOWS; i++) {
+        if (!windows[i].used) continue;
+        if (p) ui_fmt_s(out, p, cap, ",");
+        ui_fmt_s(out, p, cap, APP_KEYS[static_cast<int>(windows[i].app)]);
+        if (i == top) ui_fmt_s(out, p, cap, "*");
+        if (windows[i].minimized) ui_fmt_s(out, p, cap, "-");
+        if (windows[i].desk != cur_desk) { ui_fmt_s(out, p, cap, "@"); ui_fmt_u(out, p, cap, static_cast<uint32_t>(windows[i].desk + 1)); }
+    }
+    return p;
+}
+
+int desktop_current_desk() { return cur_desk + 1; }
+void desktop_set_desk(int desk) { switch_desk(desk - 1); }
 
 void desktop_offer_drag(const char* path) {
     shell_copy(drag_path, sizeof(drag_path), path);

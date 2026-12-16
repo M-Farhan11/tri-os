@@ -64,6 +64,17 @@ class RouterTests(unittest.TestCase):
         self.assertEqual(len(calls), 3)
 
 
+class WindowOpTests(unittest.TestCase):
+    def test_window_and_desk_ops(self):
+        plan = {"actions": [{"op": "window", "do": "close", "app": "calc"},
+                            {"op": "window", "do": "left"}, {"op": "desk", "to": "next"}], "reply": "ok"}
+        self.assertEqual(ab.validate_plan(plan)[0], ["window:close,calc", "window:left,this", "desk:next"])
+        for bad in ({"op": "window", "do": "explode", "app": "calc"}, {"op": "window", "do": "close", "app": "x"},
+                    {"op": "desk", "to": "9"}):
+            with self.assertRaises(ValueError):
+                ab.validate_plan({"actions": [bad], "reply": "x"})
+
+
 class WakeTests(unittest.TestCase):
     def test_wake_phrase_variants(self):
         for heard in ("Hey Alex, open terminal", "Hey, Alexa, open terminal", "alex open terminal"):

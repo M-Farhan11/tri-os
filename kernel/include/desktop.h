@@ -65,6 +65,16 @@ void desktop_key_name(int key, char* out, int cap);
 // pointer moves and delivers it with app_drop() to the window it is released over.
 void desktop_offer_drag(const char* path);
 AppId desktop_focused_app();
+// Window service shared by Alex, the `win` command and shortcuts.
+// App keys are short ASCII names ("calc", "settings"...); "this" or "" means the focused window.
+enum class WinOp { Close, Minimize, Maximize, Restore, Front, SnapLeft, SnapRight };
+AppId desktop_app_from_key(const char* key);  // AppId::Count when unknown
+const char* desktop_app_key(AppId app);
+bool desktop_window_op(AppId app, WinOp op);   // false when the app has no window
+bool desktop_winop_from_name(const char* name, WinOp* out);
+int desktop_describe_windows(char* out, int cap);  // "calc*,terminal@2": * focused, @n other desktop
+int desktop_current_desk();                        // 1-based
+void desktop_set_desk(int desk);                   // 1-based
 uint32_t desktop_autolock_minutes();       // 0 = never
 void desktop_set_autolock_minutes(uint32_t minutes);
 
