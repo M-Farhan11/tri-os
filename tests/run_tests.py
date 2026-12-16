@@ -144,6 +144,13 @@ def test_boot(vm):
     check(vm.wait_for(PROMPT), "TriOS stage 2", "32-bit kernel", "Boot OK", "Type 'help'")
 
 
+def test_boot_logo(vm):
+    output = vm.wait_for(PROMPT)
+    check(output, "| || '__| | | |", "[#####---------------]  25%  Memory map read",
+          "[##########----------]  50%  A20 line enabled", "[##################--]  90%  Kernel loaded",
+          "[####################] 100%  Entering 32-bit mode")
+
+
 def test_keyboard(vm):
     vm.ready()
     equal(vm.run("echo Hello, World! 1+2*(3-4)=x_"), "Hello, World! 1+2*(3-4)=x_\n")

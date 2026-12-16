@@ -19,6 +19,10 @@ be preserved by the called function.
 
 ## Modules
 
+**Boot screen.** The bar moves only after a real step has finished. Each cell adds a
+50 ms pause, because booting would otherwise be too fast to see. It must be drawn in
+stage 2 before the mode switch: BIOS output does not exist in protected mode.
+
 **Interrupts.** The CPU pushes an error code for only some exceptions. The other
 stubs push a 0, so one C++ structure describes every case.
 

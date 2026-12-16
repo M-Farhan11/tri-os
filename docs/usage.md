@@ -32,13 +32,13 @@ A QEMU window opens with the `trios>` prompt. Click in it to type.
 |---|---|
 | `make` | Build only |
 | `make run` | Build if needed, then start |
-| `make test` | Run the 15 automated tests |
+| `make test` | Run the 16 automated tests |
 | `make debug` | Start paused, waiting for GDB on port 1234 |
 | `make clean` | Delete build output |
 
 ## 3. What happens when it starts
 1. The BIOS loads `boot/stage1.asm` (512 bytes), which loads stage 2.
-2. `boot/stage2.asm` reads the memory map, enables A20, loads the kernel and
+2. `boot/stage2.asm` shows the logo and progress bar, reads the memory map, enables A20, loads the kernel and
    switches the CPU to 32-bit protected mode.
 3. `kernel/arch/entry.asm` sets up the stack and calls `kernel_main`.
 4. `kernel/kernel.cpp` starts the drivers, interrupts, heap and file system.
@@ -51,7 +51,7 @@ Type these in the QEMU window, in order.
 
 | # | Type | Expected |
 |---|---|---|
-| 1 | *(just boot)* | `TriOS` and its version, `Boot OK`, then `trios>` |
+| 1 | *(just boot)* | The logo and a bar that reaches 100%, then `TriOS` and its version, `Boot OK`, then `trios>` |
 | 2 | `help` | Four groups: System, Assembly, Memory, Files |
 | 3 | `echo Hello COAL` | `Hello COAL` |
 | 4 | Up and Down arrows | Earlier commands come back |
@@ -88,7 +88,7 @@ or Git Bash: the MSYS2 terminal may not find it.
 **Adding a shell command:** write a handler in a `kernel/shell/commands_*.cpp` file
 and add a row to the table at the bottom of that file. `help` lists it automatically.
 
-Your assigned work is in [team.md](team.md).
+Ideas for further work are in [team.md](team.md).
 
 ## 6. Common problems
 | Problem | Fix |

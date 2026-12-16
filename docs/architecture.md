@@ -26,7 +26,7 @@ A layer only calls the layers below it.
 ## Boot sequence
 1. The BIOS loads disk sector 0 (stage 1) at `0x7C00` and jumps to it in 16-bit real mode.
 2. Stage 1 sets up segments and a stack, then loads stage 2 at `0x7E00`.
-3. Stage 2 asks the BIOS for the memory map (E820), enables the A20 line and
+3. Stage 2 shows the logo and progress bar, asks the BIOS for the memory map (E820), enables the A20 line and
    reads the kernel to `0x10000`.
 4. It loads the GDT, sets `CR0.PE` and far-jumps into 32-bit protected mode.
 5. It copies the kernel to `0x100000` (1 MB) and jumps to it.
