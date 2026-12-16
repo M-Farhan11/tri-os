@@ -42,20 +42,18 @@ void cmd_ls(const Args&) {
     kprintf("%u files, %u bytes\n", count, bytes);
 }
 
+// Every command that prints file contents goes through here, so ACLs apply to all of them.
+const File* open_readable(const char* name) {
+    const File* file = fs_find(name);
+    FsStatus st = !file ? FsStatus::NotFound : file->is_dir ? FsStatus::IsDirectory
+                : !fs_can_read(file) ? FsStatus::PermissionDenied : FsStatus::Ok;
+    report_error(name, st);
+    return st == FsStatus::Ok ? file : nullptr;
+}
+
 void cmd_cat(const Args& args) {
-    const File* file = fs_find(args.values[1]);
-    if (!file) {
-        report_error(args.values[1], FsStatus::NotFound);
-        return;
-    }
-    if (file->is_dir) {
-        report_error(args.values[1], FsStatus::IsDirectory);
-        return;
-    }
-    if (!fs_can_read(file)) {
-        report_error(args.values[1], FsStatus::PermissionDenied);
-        return;
-    }
+    const File* file = open_readable(args.values[1]);
+    if (!file) return;
     for (uint32_t i = 0; i < file->size; i++) console_putc(file->data[i]);
 }
 
@@ -97,11 +95,8 @@ bool contains_substr(const char* line, uint32_t len, const char* needle, uint32_
 }
 
 void cmd_grep(const Args& args) {
-    const File* file = fs_find(args.values[2]);
-    if (!file) {
-        report_error(args.values[2], FsStatus::NotFound);
-        return;
-    }
+    const File* file = open_readable(args.values[2]);  // grep used to skip the ACL check
+    if (!file) return;
     const char* needle = args.values[1];
     uint32_t nlen = strlen(needle);
     uint32_t start = 0;
