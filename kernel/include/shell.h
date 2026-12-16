@@ -32,6 +32,7 @@ struct CommandGroup {
 };
 
 extern const CommandGroup system_commands;
+extern const CommandGroup asm_commands;
 
 void shell_run();  // never returns
 void shell_help(const Args& args);

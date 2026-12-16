@@ -3,6 +3,18 @@
 #include <stddef.h>
 #include <stdint.h>
 
+enum MathStatus : int { MATH_OK, MATH_OVERFLOW, MATH_DIVIDE_BY_ZERO };
+
+struct CpuidResult {
+    uint32_t eax, ebx, ecx, edx;
+};
+
+// The field order matches the offsets in asmlib/cpu.asm.
+struct RegisterSnapshot {
+    uint32_t eax, ebx, ecx, edx, esi, edi, ebp, esp;
+    uint32_t eip, eflags, cr0, cs, ds, ss;
+};
+
 extern "C" {
 // memory.asm
 void* memcpy(void* dest, const void* src, size_t count);
@@ -14,4 +26,14 @@ int memcmp(const void* a, const void* b, size_t count);
 size_t strlen(const char* text);
 int strcmp(const char* a, const char* b);
 char* strcpy(char* dest, const char* src);
+
+// math.asm
+MathStatus asm_add(int a, int b, int* result);
+MathStatus asm_sub(int a, int b, int* result);
+MathStatus asm_mul(int a, int b, int* result);
+MathStatus asm_div(int a, int b, int* quotient, int* remainder);
+
+// cpu.asm
+void asm_cpuid(uint32_t leaf, CpuidResult* out);
+void asm_registers(RegisterSnapshot* out);
 }

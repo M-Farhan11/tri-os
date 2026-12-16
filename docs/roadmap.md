@@ -7,7 +7,7 @@
 | 2 | C++ kernel printing to VGA and serial | `feat/kernel-core` | Yes |
 | 3 | Interrupts, keyboard, timer, panic screen | `feat/interrupts-drivers` | Yes |
 | 4 | Shell and basic commands | `feat/shell` | Yes |
-| 5 | Assembly toolkit | `feat/asm-toolkit` | |
+| 5 | Assembly toolkit | `feat/asm-toolkit` | Yes |
 | 6 | Memory manager | `feat/memory-manager` | |
 | 7 | RAM file system | `feat/ramfs` | |
 | 8 | Final documentation, `v1.0.0` | `docs/final-polish` | |
