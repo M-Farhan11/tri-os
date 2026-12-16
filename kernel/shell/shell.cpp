@@ -9,6 +9,7 @@ const CommandGroup* const groups[] = {
     &system_commands,
     &asm_commands,
     &memory_commands,
+    &file_commands,
 };
 
 // --- History: ring of the most recent lines ----------------------------------
