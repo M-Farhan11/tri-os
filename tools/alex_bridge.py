@@ -64,6 +64,10 @@ Allowed actions (use only these, in the order they should run):
 - {{"op": "screenshot"}}
 - {{"op": "sys_status"}}   reports free RAM, IP address and time
 - {{"op": "lock_screen"}}
+Each request starts with "Screen:" describing what the user sees: focus=<app>[/<tab>] is the window in
+front ("this", "here", "it" mean that window), wins lists open windows (* focused, - minimized,
+@n on another desktop), desk is the current desktop, cpu/mem are live percentages. Use it to resolve
+references, and answer simple questions about it directly in "reply".
 In "reply" write {{user}} for the user's name and {{result}} for the output of the last action,
 e.g. "{{user}}, 2 + 2 is equal to {{result}}." If the request is just a question, answer it in "reply"
 with an empty actions list. Never invent other ops. Keep replies short; they are spoken aloud."""
@@ -292,7 +296,8 @@ class Router:
         self.fails = {}
         self.cooldown_until = {}
 
-    def route(self, prompt):
+    def route(self, prompt, raw=None):
+        """prompt goes to the LLMs (it may carry screen context); raw is the user's own words for local rules."""
         errors = []
         for name, fn in self.providers:
             if time.time() < self.cooldown_until.get(name, 0.0):
@@ -310,7 +315,7 @@ class Router:
                     self.cooldown_until[name] = time.time() + 60
                     self.fails[name] = 0
         try:
-            actions, reply = validate_plan(local_route(prompt))
+            actions, reply = validate_plan(local_route(raw if raw is not None else prompt))
             return "local", actions, reply
         except ValueError:
             log("all providers failed:", "; ".join(errors))
@@ -475,6 +480,7 @@ class Bridge:
         self.mic = threading.Lock()  # one recording at a time (wake loop vs push-to-talk)
         self.last_poll = 0.0
         self.wake_mode = False
+        self.context = ""  # latest screen context reported by the guest
 
     def guest_online(self):
         return time.time() - self.last_poll < 6.0
@@ -490,7 +496,8 @@ class Bridge:
             return
         self.state = "thinking"
         t0 = time.time()
-        provider, actions, reply = self.router.route(text)
+        prompt = f"Screen: {self.context}\nUser: {text}" if self.context else text
+        provider, actions, reply = self.router.route(prompt, text)
         reply = reply.replace("{user}", self.display_name())
         # A plain answer needs nothing from TriOS: say it now instead of after the guest's next poll.
         spoken = not actions
@@ -552,8 +559,10 @@ class Bridge:
             else:
                 self.handle_text(command)
 
-    def next_body(self, user):
+    def next_body(self, user, ctx=""):
         self.guest_user = user or self.guest_user
+        if ctx:
+            self.context = ctx[:200]
         self.last_poll = time.time()
         keys = ",".join(k for k, env in (("gemini", "GEMINI_API_KEY"), ("groq", "GROQ_API_KEY"))
                         if os.environ.get(env)) or "none"
@@ -596,7 +605,7 @@ class Bridge:
                 url = urllib.parse.urlparse(self.path)
                 q = {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
                 if url.path == "/next":
-                    body = bridge.next_body(q.get("user", ""))
+                    body = bridge.next_body(q.get("user", ""), q.get("ctx", ""))
                 elif url.path == "/ack":
                     threading.Thread(target=bridge.ack, daemon=True,
                                      args=(int(q.get("id", 0)), q.get("ok") == "1", q.get("res", ""))).start()

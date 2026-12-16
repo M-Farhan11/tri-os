@@ -615,6 +615,7 @@ class FakeAlexBridge:
         import threading
         import urllib.parse
         self.plans, self.acks = [], []
+        self.ctx = ""
         bridge = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
@@ -622,6 +623,8 @@ class FakeAlexBridge:
                 url = urllib.parse.urlparse(self.path)
                 q = {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
                 body = "STATE=idle\nKEYS=none\nNONE\n"
+                if url.path == "/next":
+                    bridge.ctx = q.get("ctx", bridge.ctx)
                 if url.path == "/next" and bridge.plans:
                     body = bridge.plans.pop(0)
                 elif url.path == "/ack":
@@ -685,6 +688,9 @@ def test_alex_assistant_executes_and_respects_lock(qemu, image):
             bridge.plans.append("ID=9\nACT=query:windows\nSAY={result}\n")
             ack = bridge.wait_ack()
             assert "settings*" in ack.get("res", ""), ack
+            # Screen context arrives with every poll: Settings is in front on its Network tab.
+            time.sleep(1)
+            assert "focus=settings/Network" in bridge.ctx and "wins=" in bridge.ctx, bridge.ctx
             # Disallowed op is refused, not executed.
             bridge.plans.append("ID=2\nACT=format_disk:all\nSAY=x\n")
             ack = bridge.wait_ack()

@@ -153,6 +153,18 @@ class BridgeTests(unittest.TestCase):
         self.assertIn("locked", self.spoken[0])
 
 
+    def test_screen_context_reaches_the_llm(self):
+        seen = []
+        def llm(prompt):
+            seen.append(prompt)
+            return '{"actions": [{"op": "window", "do": "close", "app": "this"}], "reply": "Closed."}'
+        b = ab.Bridge(router=ab.Router([("groq", llm)]), speak_fn=self.spoken.append)
+        b.next_body("admin", "focus=calc;wins=calc*;desk=1;cpu=3;mem=20")
+        b.handle_text("close this")
+        self.assertIn("Screen: focus=calc;wins=calc*", seen[0])
+        self.assertIn("User: close this", seen[0])
+        self.assertIn("ACT=window:close,this", b.next_body("admin"))
+
     def test_question_is_spoken_at_once_not_twice(self):
         b = ab.Bridge(router=ab.Router([("groq", ok('{"actions": [], "reply": "Fine, {user}."}'))]),
                       speak_fn=self.spoken.append)

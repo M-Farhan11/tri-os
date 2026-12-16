@@ -383,12 +383,33 @@ const char* alex_badge() {
     return "Alex Ready";
 }
 
+// What the user is looking at, sent with every poll so the bridge can resolve "this", "here",
+// "go back to settings" without a round trip: focus=settings/Network;wins=settings*,calc;desk=1;cpu=12;mem=30
+void screen_context(char* out, int cap) {
+    int p = 0, cpu = 0, mem = 0;
+    AppId f = desktop_focused_app();
+    ui_fmt_s(out, p, cap, "focus=");
+    ui_fmt_s(out, p, cap, f == AppId::Count ? "desktop" : desktop_app_key(f));
+    if (f != AppId::Count && desktop_app_tab(f)[0]) { ui_fmt_s(out, p, cap, "/"); ui_fmt_s(out, p, cap, desktop_app_tab(f)); }
+    char w[120];
+    desktop_describe_windows(w, sizeof(w));
+    ui_fmt_s(out, p, cap, ";wins="); ui_fmt_s(out, p, cap, w);
+    ui_fmt_s(out, p, cap, ";desk="); ui_fmt_u(out, p, cap, static_cast<uint32_t>(desktop_current_desk()));
+    diag_load(&cpu, &mem);
+    ui_fmt_s(out, p, cap, ";cpu="); ui_fmt_u(out, p, cap, static_cast<uint32_t>(cpu));
+    ui_fmt_s(out, p, cap, ";mem="); ui_fmt_u(out, p, cap, static_cast<uint32_t>(mem));
+}
+
 void alex_tick() {
     if (!auth_is_logged_in() || alex.pending_cmd[0]) return;
     if (static_cast<int32_t>(timer_ticks() - alex.next_poll) < 0) return;
-    char path[96]; int p = 0;
+    char path[400]; int p = 0;
     ui_fmt_s(path, p, sizeof(path), "/next?user=");
     url_append(path, p, sizeof(path), auth_username());
+    char ctx[200];
+    screen_context(ctx, sizeof(ctx));
+    ui_fmt_s(path, p, sizeof(path), "&ctx=");
+    url_append(path, p, sizeof(path), ctx);
     const char* body = bridge_get(path);
     bool was = alex.online;
     alex.online = body != nullptr;

@@ -491,6 +491,11 @@ bool diag_query(const char* topic, char* out, int cap) {
     return true;
 }
 
+void diag_load(int* cpu_pct, int* mem_pct) {
+    *cpu_pct = last_sample().cpu;
+    *mem_pct = last_sample().mem;
+}
+
 bool diag_set_tab(const char* tab) {
     int i = ui_tab_lookup(TABS, 8, tab);
     if (i < 0) return false;
