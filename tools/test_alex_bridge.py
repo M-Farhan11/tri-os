@@ -325,5 +325,15 @@ class EnvTests(unittest.TestCase):
             os.unlink(f.name)
 
 
+class WebGatewayTests(unittest.TestCase):
+    def test_rejects_private_hosts_and_bad_schemes(self):
+        self.assertIn("Bad URL", ab.fetch_web_page("file:///etc/passwd"))
+        self.assertIn("Blocked", ab.fetch_web_page("http://127.0.0.1:8765/status"))
+        self.assertIn("Blocked", ab.fetch_web_page("http://192.168.1.1/"))
+        self.assertFalse(ab._is_public_host("127.0.0.1"))
+        self.assertFalse(ab._is_public_host("10.0.2.2"))
+        self.assertTrue(ab._is_public_host("93.184.216.34"))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

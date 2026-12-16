@@ -24,34 +24,139 @@
 
 namespace {
 // ============================================================================
-// 6. SETTINGS (Display, Sound, Keyboard, Mouse, Network, Accounts, Time, Storage, Privacy, Security, About)
+// 6. SETTINGS (Windows 11 Home Dashboard + Live System Categories)
 // ============================================================================
-const char* const settings_tabs[11] = {
+const char* const settings_tabs[12] = {
     "Display", "Sound", "Keyboard", "Mouse", "Network",
-    "Accounts", "Date & Time", "Storage", "Privacy", "Security", "About"
+    "Accounts", "Date & Time", "Storage", "Privacy", "Security", "About", "Home"
+};
+
+const int SET_SIDE_ORDER[12] = {11, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
+const IconId SET_ICONS[12] = {
+    IconId::ImageViewer, IconId::Audio, IconId::Assistant, IconId::Settings,
+    IconId::Net, IconId::User, IconId::Settings, IconId::MyPC,
+    IconId::Lock, IconId::Security, IconId::Diagnostics, IconId::AppMgr
 };
 
 struct SettingsState {
     int tab;
+    char search[24];
     char new_user[24];
     char new_pass[24];
-    int focus;  // 1 = new_user, 2 = new_pass
+    int focus;  // 1 = new_user, 2 = new_pass, 3 = search
     char last_key_info[40];
     char msg[64];
 } set_st = {};
 
+int collect_settings_nav(int* out_idx, int cap) {
+    int n = 0;
+    for (int i = 0; i < 12 && n < cap; i++) {
+        int idx = SET_SIDE_ORDER[i];
+        if (ui_contains_ci(settings_tabs[idx], set_st.search)) out_idx[n++] = idx;
+    }
+    return n;
+}
+
 void draw_settings(int cx, int cy, int cw, int ch) {
     const Theme& t = gfx_theme();
-    gfx_fill_rect(cx + 4, cy + 4, 124, ch - 8, t.surface_alt);
-    for (int i = 0; i < 11; i++) {
-        ui_btn(cx + 8, cy + 8 + i * 28, 116, 24, settings_tabs[i], i == set_st.tab);
+    int side_w = 172;
+    gfx_fill_rect(cx, cy, side_w, ch, t.surface);
+    gfx_fill_rect(cx + side_w, cy, 1, ch, t.border);
+
+    // User profile badge
+    gfx_draw_icon(cx + 12, cy + 12, 24, IconId::User);
+    gfx_draw_text(cx + 44, cy + 10, auth_username(), t.text, 14);
+    gfx_draw_text(cx + 44, cy + 26, auth_is_admin() ? "Administrator" : "Local Account", t.text_muted, 15);
+    ui_box(cx + 8, cy + 52, side_w - 16, 24, set_st.search, set_st.focus == 3, false, "Find a setting");
+
+    int nav[12];
+    int nnav = collect_settings_nav(nav, 12);
+    for (int i = 0; i < nnav; i++) {
+        int ny = cy + 84 + i * 28;
+        if (ny + 26 > cy + ch) break;
+        ui_nav_item(cx + 6, ny, side_w - 12, 26, SET_ICONS[nav[i]], settings_tabs[nav[i]], nav[i] == set_st.tab);
     }
 
-    int px = cx + 140, py = cy + 12, pw = cw - 150;
+    int px = cx + side_w + 14, py = cy + 12, pw = cw - side_w - 26;
     gfx_draw_text_2x(px, py, settings_tabs[set_st.tab], t.text);
     int y = py + 42;
 
-    if (set_st.tab == 0) {  // Display
+    if (set_st.tab == 11) {  // Home Overview Dashboard (Windows 11 Settings Home)
+        // Top device banner
+        static const uint32_t WCOLORS[4][2] = {
+            {0xFF0A1428, 0xFF1E3A8A}, {0xFF0F2027, 0xFF2C5364},
+            {0xFF1E293B, 0xFF312E81}, {0xFF2C001E, 0xFF772953}
+        };
+        int wp = gfx_wallpaper();
+        gfx_round_rect(px, y, 56, 36, 3, WCOLORS[wp][0], t.border_focus);
+        gfx_fill_rect(px + 2, y + 18, 52, 16, WCOLORS[wp][1]);
+        gfx_draw_text(px + 66, y + 2, "TriOS PC", t.text);
+        gfx_draw_text(px + 66, y + 20, "x86 Paged / Bochs VBE 1024x768", t.text_muted);
+        NetStats ns = net_stats();
+        gfx_draw_icon(px + pw - 144, y + 2, 16, IconId::Net);
+        gfx_draw_text(px + pw - 122, y + 2, ns.nic_ready ? "e1000 Online" : "Offline", t.text);
+        const IntegrityReport& ir = integrity_last();
+        bool int_ok = ir.manifest && ir.boot_ok && ir.kernel_ok && ir.runtime_ok;
+        gfx_draw_text(px + pw - 144, y + 20, int_ok ? "Integrity: OK" : "Check Security",
+                      int_ok ? t.success : t.warning);
+
+        int gy = y + 48, col_w = (pw - 10) / 2;
+        int rx_col = px + col_w + 10;
+
+        // Card 1: Recommended settings
+        gfx_round_rect(px, gy, col_w, 148, 4, t.surface_alt, t.border);
+        gfx_draw_text(px + 12, gy + 10, "Recommended settings", t.text);
+        gfx_draw_text(px + 12, gy + 28, "Commonly used controls", t.text_muted);
+        const char* const rec_lbl[3] = {"Display & Theme", "Sound & Volume", "Network & e1000"};
+        const IconId rec_ic[3] = {IconId::ImageViewer, IconId::Audio, IconId::Net};
+        for (int i = 0; i < 3; i++) {
+            int rrow = gy + 52 + i * 30;
+            bool hov = ui_in(ui_cursor_x, ui_cursor_y, px + 8, rrow, col_w - 16, 26);
+            gfx_round_rect(px + 8, rrow, col_w - 16, 26, 3, hov ? t.surface_hover : t.surface, t.border);
+            gfx_draw_icon(px + 14, rrow + 5, 16, rec_ic[i]);
+            gfx_draw_text(px + 36, rrow + 5, rec_lbl[i], t.text);
+            gfx_draw_text(px + col_w - 22, rrow + 5, ">", t.text_muted);
+        }
+
+        // Card 2: Security & Session quick toggles
+        int sy2 = gy + 158;
+        gfx_round_rect(px, sy2, col_w, 146, 4, t.surface_alt, t.border);
+        gfx_draw_text(px + 12, sy2 + 10, "Security & Session", t.text);
+        gfx_draw_text(px + 12, sy2 + 38, "Firewall Filter", t.text);
+        ui_toggle(px + col_w - 48, sy2 + 37, fw_enabled());
+        gfx_draw_text(px + 12, sy2 + 68, "Idle Auto-Lock", t.text);
+        ui_toggle(px + col_w - 48, sy2 + 67, desktop_autolock_minutes() > 0);
+        ui_btn(px + 12, sy2 + 106, col_w - 24, 26, "Open Security Center", true);
+
+        // Card 3: Storage & RAM
+        gfx_round_rect(rx_col, gy, col_w, 148, 4, t.surface_alt, t.border);
+        gfx_draw_text(rx_col + 12, gy + 10, "Storage & Memory", t.text);
+        uint32_t du = fs_disk_used_sectors(), dtot = fs_disk_total_sectors();
+        int dpct = dtot ? static_cast<int>((du * 100u) / dtot) : 0;
+        char dline[32]; int dlp = 0;
+        ui_fmt_s(dline, dlp, 32, "Disk: "); ui_fmt_u(dline, dlp, 32, du / 2);
+        ui_fmt_s(dline, dlp, 32, "/"); ui_fmt_u(dline, dlp, 32, dtot / 2); ui_fmt_s(dline, dlp, 32, " KB");
+        gfx_draw_text(rx_col + 12, gy + 32, dline, t.text_muted);
+        ui_bar(rx_col + 12, gy + 50, col_w - 24, 12, dpct, t.accent);
+        PmmStats ps = pmm_stats();
+        int rpct = ps.total_frames ? static_cast<int>((ps.used_frames * 100u) / ps.total_frames) : 0;
+        gfx_draw_text(rx_col + 12, gy + 70, "Physical RAM", t.text_muted);
+        ui_bar(rx_col + 12, gy + 88, col_w - 24, 12, rpct, t.success);
+        ui_btn(rx_col + 12, gy + 112, col_w - 24, 24, "Manage Storage >");
+
+        // Card 4: Personalize your device
+        gfx_round_rect(rx_col, sy2, col_w, 146, 4, t.surface_alt, t.border);
+        gfx_draw_text(rx_col + 12, sy2 + 10, "Personalize your device", t.text);
+        int sw_w = (col_w - 36) / 4;
+        for (int i = 0; i < 4; i++) {
+            int sx = rx_col + 12 + i * (sw_w + 4);
+            gfx_round_rect(sx, sy2 + 34, sw_w, 38, 3, WCOLORS[i][0], wp == i ? t.border_focus : t.border);
+            gfx_fill_rect(sx + 2, sy2 + 52, sw_w - 4, 18, WCOLORS[i][1]);
+        }
+        ui_btn(rx_col + 12, sy2 + 82, (col_w - 30) / 2, 24, "Dark", t.dark);
+        ui_btn(rx_col + 18 + (col_w - 30) / 2, sy2 + 82, (col_w - 30) / 2, 24, "Light", !t.dark);
+        ui_btn(rx_col + 12, sy2 + 112, col_w - 24, 24, "More Personalization >");
+    } else if (set_st.tab == 0) {  // Display
         gfx_draw_text(px, y, "Theme:", t.text_muted);
         ui_btn(px + 86, y - 4, 84, 26, "Dark", gfx_theme().dark);
         ui_btn(px + 178, y - 4, 84, 26, "Light", !gfx_theme().dark);
@@ -63,7 +168,7 @@ void draw_settings(int cx, int cy, int cw, int ch) {
         ui_btn(px + 308, y - 4, 72, 26, "Ubuntu", gfx_wallpaper() == 3);
         y += 38;
         gfx_draw_text(px, y, "Accent:", t.text_muted);
-        ui_btn(px + 86, y - 4, 68, 26, "Blue", t.accent == 0xFF3B82F6);
+        ui_btn(px + 86, y - 4, 68, 26, "Blue", t.accent == 0xFF0078D4);
         ui_btn(px + 160, y - 4, 68, 26, "Orange", t.accent == 0xFFE95420);
         ui_btn(px + 234, y - 4, 68, 26, "Green", t.accent == 0xFF10B981);
         ui_btn(px + 308, y - 4, 72, 26, "Violet", t.accent == 0xFF8B5CF6);
@@ -165,11 +270,44 @@ void draw_settings(int cx, int cy, int cw, int ch) {
 }
 
 void click_settings(int rx, int ry, int cw, int ch) {
-    (void)cw; (void)ch;
-    for (int i = 0; i < 11; i++) {
-        if (ui_in(rx, ry, 8, 8 + i * 28, 116, 24)) { set_st.tab = i; set_st.focus = 0; return; }
+    (void)ch;
+    int side_w = 172;
+    set_st.focus = 0;
+    if (ui_in(rx, ry, 8, 52, side_w - 16, 24)) { set_st.focus = 3; return; }
+    int nav[12];
+    int nnav = collect_settings_nav(nav, 12);
+    for (int i = 0; i < nnav; i++) {
+        if (ui_in(rx, ry, 6, 84 + i * 28, side_w - 12, 26)) { set_st.tab = nav[i]; return; }
     }
-    int px = 140, y = 54;
+    int px = side_w + 14, y = 54, pw = cw - side_w - 26;
+    if (set_st.tab == 11) {
+        int gy = y + 48, col_w = (pw - 10) / 2;
+        int rx_col = px + col_w + 10, sy2 = gy + 158;
+        const int rec_tab[3] = {0, 1, 4};
+        for (int i = 0; i < 3; i++) {
+            if (ui_in(rx, ry, px + 8, gy + 52 + i * 30, col_w - 16, 26)) { set_st.tab = rec_tab[i]; return; }
+        }
+        if (ui_in(rx, ry, px + col_w - 48, sy2 + 37, 36, 18)) {
+            bool ok = fw_set_enabled(!fw_enabled());
+            shell_copy(set_st.msg, 64, ok ? (fw_enabled() ? "Firewall enabled" : "Firewall disabled") : "Admin required");
+            return;
+        }
+        if (ui_in(rx, ry, px + col_w - 48, sy2 + 67, 36, 18)) {
+            desktop_set_autolock_minutes(desktop_autolock_minutes() > 0 ? 0 : 10);
+            shell_copy(set_st.msg, 64, desktop_autolock_minutes() ? "Auto-lock: 10m" : "Auto-lock: Off");
+            return;
+        }
+        if (ui_in(rx, ry, px + 12, sy2 + 106, col_w - 24, 26)) { desktop_open_app(AppId::Security); return; }
+        if (ui_in(rx, ry, rx_col + 12, gy + 112, col_w - 24, 24)) { set_st.tab = 7; return; }
+        int sw_w = (col_w - 36) / 4;
+        for (int i = 0; i < 4; i++) {
+            if (ui_in(rx, ry, rx_col + 12 + i * (sw_w + 4), sy2 + 34, sw_w, 38)) { gfx_set_wallpaper(i); return; }
+        }
+        if (ui_in(rx, ry, rx_col + 12, sy2 + 82, (col_w - 30) / 2, 24)) { gfx_set_dark(true); return; }
+        if (ui_in(rx, ry, rx_col + 18 + (col_w - 30) / 2, sy2 + 82, (col_w - 30) / 2, 24)) { gfx_set_dark(false); return; }
+        if (ui_in(rx, ry, rx_col + 12, sy2 + 112, col_w - 24, 24)) { set_st.tab = 0; return; }
+        return;
+    }
     if (set_st.tab == 2) {
         for (int i = 0; i < desktop_shortcut_count(); i++) {
             if (ui_in(rx, ry, px + 330, y + 46 + i * 24, 72, 22)) { desktop_shortcut_capture(i); return; }
@@ -183,7 +321,7 @@ void click_settings(int rx, int ry, int cw, int ch) {
         else if (ui_in(rx, ry, px + 160, y + 34, 68, 26)) gfx_set_wallpaper(1);
         else if (ui_in(rx, ry, px + 234, y + 34, 68, 26)) gfx_set_wallpaper(2);
         else if (ui_in(rx, ry, px + 308, y + 34, 72, 26)) gfx_set_wallpaper(3);
-        else if (ui_in(rx, ry, px + 86, y + 72, 68, 26)) gfx_set_accent(0xFF3B82F6);
+        else if (ui_in(rx, ry, px + 86, y + 72, 68, 26)) gfx_set_accent(0xFF0078D4);
         else if (ui_in(rx, ry, px + 160, y + 72, 68, 26)) gfx_set_accent(0xFFE95420);
         else if (ui_in(rx, ry, px + 234, y + 72, 68, 26)) gfx_set_accent(0xFF10B981);
         else if (ui_in(rx, ry, px + 308, y + 72, 72, 26)) gfx_set_accent(0xFF8B5CF6);
@@ -233,6 +371,10 @@ void click_settings(int rx, int ry, int cw, int ch) {
 }
 
 void key_settings(int key) {
+    if (set_st.focus == 3) {
+        ui_type_char(set_st.search, sizeof(set_st.search), key);
+        return;
+    }
     if (set_st.tab == 2) {
         int p = 0; ui_fmt_s(set_st.last_key_info, p, 40, "Last key: ");
         char kn[24];
@@ -828,7 +970,7 @@ void click_imageviewer(int rx, int ry, int cw, int ch) {
 
 bool sys_app_set_tab(AppId app, const char* tab) {
     if (app == AppId::Settings) {
-        int i = ui_tab_lookup(settings_tabs, 11, tab);
+        int i = ui_tab_lookup(settings_tabs, 12, tab);
         if (i < 0) return false;
         set_st.tab = i;
         set_st.focus = 0;
@@ -855,8 +997,12 @@ void desktop_open_image_file(const char* path) {
     desktop_open_app(AppId::ImageViewer);
 }
 
+void sys_settings_select(int tab) {
+    if (tab >= 0 && tab < 12) { set_st.tab = tab; set_st.focus = 0; }
+}
+
 void sys_apps_init() {
-    set_st.tab = 0;
+    set_st.tab = 11;  // Home dashboard by default
     seed_sample_bmp();
     shell_copy(img_st.path, sizeof(img_st.path), "pics/trios.bmp");
 }

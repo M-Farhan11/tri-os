@@ -7,13 +7,13 @@ const uint8_t* font_glyph8x8(char c);
 namespace {
 Theme dark_theme = {
     true,
-    0xFF0B1220, 0xFF172554,  // deep slate -> midnight indigo
-    0xFF111827, 0xFF1E293B, 0xFF283548,
-    0xFF334155, 0xFF3B82F6,
-    0xFFF8FAFC, 0xFF94A3B8,
-    0xFF3B82F6, 0xFFFFFFFF,
-    0xFF0F172A, 0xFF1E293B,
-    0xFF1E293B, 0xFF131C2E,
+    0xFF0A1428, 0xFF112A46,  // Windows 11 Bloom dark navy gradient
+    0xFF202020, 0xFF2B2B2B, 0xFF383838,
+    0xFF3A3A3A, 0xFF0078D4,
+    0xFFF3F3F3, 0xFFA6A6A6,
+    0xFF0078D4, 0xFFFFFFFF,
+    0xFF1C1C1C, 0xFF303030,
+    0xFF1F1F1F, 0xFF171717,
     0xFFEF4444, 0xFF22C55E, 0xFFF59E0B,
 };
 
@@ -134,8 +134,7 @@ void gfx_draw_wallpaper() {
         uint8_t g = static_cast<uint8_t>(g0 + ((g1 - g0) * y) / h);
         uint8_t b = static_cast<uint8_t>(b0 + ((b1 - b0) * y) / h);
         uint32_t col = 0xFF000000u | (r << 16) | (g << 8) | b;
-        uint32_t* row = buf + y * w;
-        for (int x = 0; x < w; x++) row[x] = col;
+        asm_fill32(buf + y * w, col, static_cast<uint32_t>(w));
     }
 
     // Crisp geometric accent bands (clean modern desktop aesthetic).

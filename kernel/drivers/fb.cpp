@@ -85,7 +85,7 @@ uint32_t fb_phys_addr() { return lfb_phys; }
 
 void fb_present() {
     if (!active) return;
-    memcpy(lfb, back, static_cast<uint32_t>(cur_w) * static_cast<uint32_t>(cur_h) * 4u);
+    fast_blit_rgba32(lfb, back, static_cast<uint32_t>(cur_w) * static_cast<uint32_t>(cur_h));
 }
 
 void fb_present_rect(int x, int y, int w, int h) {
@@ -97,6 +97,6 @@ void fb_present_rect(int x, int y, int w, int h) {
     if (w <= 0 || h <= 0) return;
     for (int row = y; row < y + h; row++) {
         uint32_t off = static_cast<uint32_t>(row * cur_w + x);
-        memcpy(lfb + off, back + off, static_cast<uint32_t>(w) * 4u);
+        fast_blit_rgba32(lfb + off, back + off, static_cast<uint32_t>(w));
     }
 }
