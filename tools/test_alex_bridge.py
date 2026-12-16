@@ -131,6 +131,29 @@ class VisionTests(unittest.TestCase):
         self.assertEqual(ab.fast_route("what's on my screen")[0], ["look:Describe what is on the screen."])
 
 
+class ReminderTests(unittest.TestCase):
+    def test_reminder_fires_notify_and_speaks(self):
+        spoken, timers = [], []
+        b = ab.Bridge(router=ab.Router([("groq", lambda p: "{}")]), speak_fn=spoken.append)
+        b.start_timer = lambda secs, fn: timers.append((secs, fn))
+        b.next_body("admin", "focus=desktop;wins=;desk=1;cpu=1;mem=9")
+        b.handle_text("remind me in 5 minutes to check the oven")
+        self.assertEqual(spoken, ["Okay, I will remind you in 5 minutes."])
+        self.assertEqual(timers[0][0], 300)
+        self.assertNotIn("ACT=", b.next_body("admin"))  # nothing reaches the guest yet
+        timers[0][1]()
+        body = b.next_body("admin")
+        self.assertIn("ACT=notify:check the oven", body)
+        self.assertEqual(spoken[-1], "Reminder: check the oven.")
+
+    def test_reminder_limits(self):
+        for bad in ({"minutes": 0, "text": "x"}, {"minutes": 5000, "text": "x"}, {"minutes": "5", "text": "x"},
+                    {"minutes": 5, "text": ""}):
+            with self.assertRaises(ValueError):
+                ab.validate_plan({"actions": [{"op": "remind", **bad}], "reply": ""})
+        self.assertIsNone(ab.fast_route("remind me in 2000 hours to x"))
+
+
 class FastRouteTests(unittest.TestCase):
     def test_exact_commands_skip_the_llm(self):
         cases = {

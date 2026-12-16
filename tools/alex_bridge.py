@@ -59,6 +59,7 @@ Allowed actions (use only these, in the order they should run):
   Tabs: {APP_TABS}
 - {{"op": "look", "question": "..."}}  ONLY when the user asks about what is on the screen ("what's on my
   screen", "read this error"): the bridge takes a screenshot and answers from it
+- {{"op": "remind", "minutes": 1-1440, "text": "what to remind"}}  a desktop notification and spoken reminder later
 - {{"op": "query", "what": one of {QUERIES}}}  live system data; put {{result}} in the reply to say it
 - {{"op": "desk", "to": 1-4 or "next" or "prev"}}   switch virtual desktop
 - {{"op": "calc_seq", "keys": "calculator keys, only 0-9 + - * / = C, start with C, end with ="}}
@@ -133,6 +134,11 @@ def validate_plan(obj):
             if app not in APP_TABS or tab not in APP_TABS[app]:
                 raise ValueError("unknown app tab")
             out.append(f"app_tab:{app},{tab}")
+        elif op == "remind":  # timed by the bridge; the guest later gets notify:<text>
+            minutes, text = a.get("minutes"), " ".join(str(a.get("text", "")).replace(",", " ").split())[:80]
+            if not isinstance(minutes, int) or not 1 <= minutes <= 1440 or not text:
+                raise ValueError("bad reminder")
+            out.append(f"remind:{minutes},{text}")
         elif op == "look":  # handled by the bridge itself, never sent to the guest
             out.append("look:" + " ".join(str(a.get("question") or "Describe the screen.").split())[:150])
         elif op == "query":
@@ -332,6 +338,10 @@ def fast_route(text, context=""):
         return [f"desk:{to}"], "Switching desktop."
     if re.fullmatch(r"lock(?: the| my)? (?:screen|computer|pc)", t):
         return ["lock_screen"], "Locking your screen."
+    if m := re.fullmatch(r"remind me in (\d{1,4}) (minutes?|mins?|hours?) to (.{1,80})", t):
+        minutes = int(m.group(1)) * (60 if m.group(2).startswith("hour") else 1)
+        if 1 <= minutes <= 1440:
+            return [f"remind:{minutes},{' '.join(m.group(3).replace(',', ' ').split())}"], ""
     if re.fullmatch(r"what(?:'s| is) on (?:my|the) screen|what do you see|(?:look at|describe|read) (?:my|the) screen", t):
         return ["look:Describe what is on the screen."], ""
     if re.fullmatch(r"take a screenshot|screenshot", t):
@@ -679,6 +689,10 @@ class Bridge:
             provider, (actions, reply) = "instant", fast
         else:
             provider, actions, reply = self.router.route(prompt, text)
+        reminders = [a[7:] for a in actions if a.startswith("remind:")]
+        if reminders:  # timers live in the bridge; nothing reaches the guest until one fires
+            actions = [a for a in actions if not a.startswith("remind:")]
+            reply = self.remind(reminders[0])
         looks = [a[5:] for a in actions if a.startswith("look:")]
         if looks:  # screen vision runs here in the bridge; the guest only gets the other actions
             actions = [a for a in actions if not a.startswith("look:")]
@@ -699,6 +713,27 @@ class Bridge:
             self.speak(reply.replace("{result}", ""))
         elif not self.guest_online():
             self.speak("TriOS is not connected yet. Start it with make run, and I will do it once it is up.")
+
+    def remind(self, spec):
+        minutes, text = spec.split(",", 1)
+
+        def fire():
+            with self.lock:
+                self.queue.append({"id": self.next_id, "heard": f"reminder: {text}", "provider": "reminder",
+                                   "actions": [f"notify:{text}"], "say": f"Reminder: {text}.",
+                                   "created": time.time(), "spoken": True})
+                self.next_id += 1
+            log(f"reminder due: {text!r}")
+            self.speak(f"Reminder: {text}.")
+        # shortcut: reminders live in memory and are lost if the bridge restarts; persist them if needed.
+        self.start_timer(int(minutes) * 60, fire)
+        unit = "minute" if minutes == "1" else "minutes"
+        return f"Okay, I will remind you in {minutes} {unit}."
+
+    def start_timer(self, seconds, fn):
+        t = threading.Timer(seconds, fn)
+        t.daemon = True
+        t.start()
 
     def look(self, question):
         # TriOS polls only while someone is signed in, so a live poll proves a session; the login

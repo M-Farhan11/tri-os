@@ -246,6 +246,14 @@ bool run_action(const char* act, char* res, int cap, uint32_t id, const char* sa
     } else if (strcmp(op, "sys_status") == 0) {
         sys_status(res, cap);
         shell_copy(line, LOG_COLS, res);
+    } else if (strcmp(op, "notify") == 0) {  // reminder toast: printable text only, length capped
+        char text[81]; int t = 0;
+        for (const char* c = arg; *c && t < 80; c++) text[t++] = (*c >= 32 && *c < 127) ? *c : ' ';
+        text[t] = '\0';
+        if (!t) { shell_copy(res, cap, "empty reminder"); return false; }
+        desktop_notify("Alex reminder", text);
+        ui_fmt_s(line, lp, LOG_COLS, "Reminder: "); ui_fmt_s(line, lp, LOG_COLS, text);
+        shell_copy(res, cap, "shown");
     } else if (strcmp(op, "lock_screen") == 0) {
         auth_lock();
         shell_copy(line, LOG_COLS, "Locked the session");

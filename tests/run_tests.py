@@ -700,6 +700,10 @@ def test_alex_assistant_executes_and_respects_lock(qemu, image):
             bridge.plans.append("ID=9\nACT=query:windows\nSAY={result}\n")
             ack = bridge.wait_ack()
             assert "settings*" in ack.get("res", ""), ack
+            # A reminder firing shows a toast through the notify action.
+            bridge.plans.append("ID=10\nACT=notify:check the oven\nSAY=Reminder\n")
+            ack = bridge.wait_ack()
+            assert ack.get("ok") == "1" and ack.get("res") == "shown", ack
             # Screen context arrives with every poll: Settings is in front on its Network tab.
             time.sleep(1)
             assert "focus=settings/Network" in bridge.ctx and "wins=" in bridge.ctx, bridge.ctx
