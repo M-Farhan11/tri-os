@@ -37,4 +37,7 @@ MathStatus asm_div(int a, int b, int* quotient, int* remainder);
 void asm_cpuid(uint32_t leaf, CpuidResult* out);
 void asm_registers(RegisterSnapshot* out);
 uint64_t asm_rdtsc();  // CPU clock cycles since reset (EDX:EAX)
+
+// pixel.asm
+void asm_fill32(uint32_t* dst, uint32_t color, uint32_t count);  // REP STOSD
 }

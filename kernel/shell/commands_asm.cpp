@@ -89,6 +89,11 @@ void c_copy(uint32_t* dst, const uint32_t* src, uint32_t n) {
     for (uint32_t i = 0; i < n; i++) d[i] = src[i];
 }
 
+void c_fill(uint32_t* dst, uint32_t color, uint32_t n) {
+    volatile uint32_t* d = dst;
+    for (uint32_t i = 0; i < n; i++) d[i] = color;
+}
+
 uint32_t c_strlen(const char* s) {
     const volatile char* p = s;
     uint32_t n = 0;
@@ -123,6 +128,8 @@ void cmd_bench(const Args&) {
     kprintf("routine           asm cycles   C cycles   speed-up\n");
     bench_row("memcpy 64 KB", [] { memcpy(bench_a, bench_b, sizeof(bench_a)); },
               [] { c_copy(bench_a, bench_b, 16384); });
+    bench_row("fill 64 KB", [] { asm_fill32(bench_a, 0xFF336699u, 16384); },
+              [] { c_fill(bench_a, 0xFF336699u, 16384); });
     bench_row("strlen 4 KB", [] { volatile size_t n = strlen(bench_text); (void)n; },
               [] { volatile uint32_t n = c_strlen(bench_text); (void)n; });
 }

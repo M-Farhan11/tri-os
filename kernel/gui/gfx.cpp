@@ -76,10 +76,7 @@ void gfx_fill_rect(int x, int y, int w, int h, uint32_t color) {
     if (x0 >= x1 || y0 >= y1) return;
     uint32_t* buf = fb_backbuffer();
     int stride = fb_width();
-    for (int row = y0; row < y1; row++) {
-        uint32_t* p = buf + row * stride + x0;
-        for (int col = x0; col < x1; col++) *p++ = color;
-    }
+    for (int row = y0; row < y1; row++) asm_fill32(buf + row * stride + x0, color, static_cast<uint32_t>(x1 - x0));
 }
 
 void gfx_alpha_rect(int x, int y, int w, int h, uint32_t color, uint8_t alpha) {

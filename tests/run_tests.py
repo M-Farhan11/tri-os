@@ -295,7 +295,7 @@ def test_asm_commands(vm):
     equal(vm.run("strlen hello world"), "11\n")
     check(vm.run("strlen"), "Usage: strlen <text>")
     out = vm.run("bench")
-    check(out, "asm cycles", "memcpy 64 KB", "strlen 4 KB")
+    check(out, "asm cycles", "memcpy 64 KB", "fill 64 KB", "strlen 4 KB")
     assert re.search(r"memcpy 64 KB\s+[1-9]\d*\s+[1-9]\d*\s+\d+\.\dx", out), out
 
 
