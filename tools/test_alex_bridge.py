@@ -182,7 +182,7 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(self.spoken, ["Akif, 2 + 2 is equal to 4."])
 
     def test_locked_ack_explains(self):
-        self.b.next_body("admin")  # guest is polling
+        self.b.next_body("admin", "focus=desktop;wins=;desk=1;cpu=1;mem=9;locked")  # locked guest polling
         self.b.handle_text("open calculator")
         self.b.next_body("admin")
         self.b.ack(1, False, "locked")
@@ -251,6 +251,16 @@ class BridgeTests(unittest.TestCase):
         b.next_body("admin")
         b.ack(1, True, "")
         self.assertEqual(self.spoken, ["Fine, Admin."])
+
+    def test_action_reply_spoken_early_failure_still_spoken(self):
+        b = ab.Bridge(router=ab.Router([("groq", ok('{"actions": [{"op": "query", "what": "cpu"}], "reply": "Checking."}'))]),
+                      speak_fn=self.spoken.append)
+        b.next_body("admin")
+        b.handle_text("check the cpu now")
+        self.assertEqual(self.spoken, ["Checking."])  # before the guest acted
+        b.next_body("admin")
+        b.ack(1, False, "unknown query")
+        self.assertEqual(self.spoken[1], "I could not do that: unknown query.")
 
     def test_offline_guest_is_reported(self):
         self.b.handle_text("open calculator")

@@ -399,6 +399,7 @@ void screen_context(char* out, int cap) {
     diag_load(&cpu, &mem);
     ui_fmt_s(out, p, cap, ";cpu="); ui_fmt_u(out, p, cap, static_cast<uint32_t>(cpu));
     ui_fmt_s(out, p, cap, ";mem="); ui_fmt_u(out, p, cap, static_cast<uint32_t>(mem));
+    if (auth_is_locked()) ui_fmt_s(out, p, cap, ";locked");  // the bridge must not promise actions
 }
 
 void alex_tick() {

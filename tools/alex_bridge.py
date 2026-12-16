@@ -484,8 +484,9 @@ def speak(text):
         log("text-to-speech unavailable:", e)
 
 
-def record_utterance(max_wait=6.0, max_len=10.0, silence=0.8):
-    """Record 16 kHz mono until ~0.8 s of silence after speech. Returns WAV bytes or None."""
+def record_utterance(max_wait=6.0, max_len=10.0, silence=0.6):
+    """Record 16 kHz mono until ~0.6 s of silence after speech (shorter feels laggy-free without
+    cutting normal pauses between words). Returns WAV bytes or None."""
     try:
         import numpy as np
         import sounddevice as sd
@@ -606,8 +607,9 @@ class Bridge:
             provider, actions, reply = self.router.route(prompt, text)
         reply = reply.replace("{user}", self.display_name())
         self.history = (self.history + [f"{text} -> {', '.join(actions) or 'answer'}"])[-6:]
-        # A plain answer needs nothing from TriOS: say it now instead of after the guest's next poll.
-        spoken = not actions
+        # Say it now when the words do not depend on TriOS's result: a plain answer, or an action
+        # reply like "Opening settings" (spoken while the guest executes; failures are still spoken).
+        spoken = not actions or ("{result}" not in reply and self.guest_online() and "locked" not in self.context)
         with self.lock:
             task = {"id": self.next_id, "heard": text, "provider": provider, "actions": actions,
                     "say": reply, "created": time.time(), "spoken": spoken}
@@ -691,7 +693,7 @@ class Bridge:
         if not task:
             return
         log(f"#{task_id} ack ok={ok} res={res!r}")
-        if task.get("spoken"):
+        if task.get("spoken") and ok:
             return
         if not ok:
             text = {"locked": "Your session is locked. Please sign in first.",
