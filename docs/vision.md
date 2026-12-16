@@ -16,5 +16,5 @@ conventions, addressing, segmentation, interrupts and port I/O.
 4. **Tested.** Every command is checked by booting the real image.
 
 ## Out of scope
-GUI, networking, user mode, paging, multitasking, persistent storage and real
-hardware support. Some of these are good extensions; see the [roadmap](roadmap.md).
+GUI, networking, user mode, paging, persistent storage and real
+hardware support. Multitasking was left out of v1.0.0 and is planned next. Some of these are good extensions; see the [roadmap](roadmap.md).

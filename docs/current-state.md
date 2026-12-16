@@ -14,6 +14,7 @@
 - RAM file system: `ls cat write append rm`
 
 ## Not built yet
+- Boot logo with progress bar, and multitasking (assigned to Hamza, see [team.md](team.md))
 - Viva preparation document
 - The extension ideas in the [roadmap](roadmap.md)
 

@@ -1,0 +1,21 @@
+# TriOS requirements
+#
+# This is a list of programs, NOT Python packages: do not run "pip install -r".
+# Step-by-step instructions are in docs/usage.md.
+
+# --- Install yourself (Windows) -------------------------------------------
+# Git       https://git-scm.com       or: winget install Git.Git
+# MSYS2     https://www.msys2.org     or: winget install MSYS2.MSYS2
+#           Keep the default folder, C:\msys64.
+
+# --- Installed for you by scripts/setup.ps1 (MSYS2 UCRT64 packages) --------
+# nasm          assembler for the .asm files
+# clang         C++ compiler (clang++)
+# lld           linker (ld.lld)
+# llvm-tools    llvm-objcopy, turns the kernel into a flat binary
+# qemu          emulator that runs TriOS
+# python        runs the automated tests (standard library only)
+# make          runs the build
+
+# --- Ubuntu / WSL instead of Windows ----------------------------------------
+# sudo apt install git nasm clang lld llvm qemu-system-x86 make python3

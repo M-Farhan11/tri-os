@@ -13,10 +13,16 @@
 | 8 | Final documentation, `v1.0.0` | `docs/final-polish` | Yes |
 
 ## Next
+| Work | Owner | Branch | Done |
+|---|---|---|---|
+| Boot logo and progress bar | Hamza | `feat/boot-logo` | |
+| Multitasking, `ps` and `kill` | Hamza | `feat/multitasking` | |
+
+Details are in [team.md](team.md).
+
 - Viva preparation document (.docx)
 
 ## Ideas after v1.0.0
-- Round-robin multitasking with an Assembly context switch
 - Paging
 - Saving files to the disk image
 - Shell pipes, tab completion or a small text editor
