@@ -8,10 +8,12 @@
 - Bootloader: memory map, A20, kernel loading, protected mode
 - C++ kernel with VGA text, serial output and `kprintf`
 - Interrupts (IDT, PIC), 100 Hz timer, PS/2 keyboard, panic screen
+- Shell with history: `help clear echo about color history uptime reboot halt crash`
 
 ## Not built yet
-- Everything in milestones 4-8 of the [roadmap](roadmap.md)
+- Everything in milestones 5-8 of the [roadmap](roadmap.md)
 
 ## Known limits
 - The kernel binary may be at most 448 KB (the loader's temporary area)
 - US keyboard layout only; numeric keypad digits are ignored
+- Shell lines hold at most 127 characters; the cursor cannot move left within a line

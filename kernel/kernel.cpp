@@ -5,7 +5,9 @@
 #include "interrupts.h"
 #include "keyboard.h"
 #include "serial.h"
+#include "shell.h"
 #include "timer.h"
+#include "version.h"
 #include "vga.h"
 
 extern "C" void kernel_main() {
@@ -17,7 +19,7 @@ extern "C" void kernel_main() {
     keyboard_init();
 
     vga_set_color(Color::LightCyan, Color::Black);
-    kprintf("TriOS kernel\n");
+    kprintf("TriOS " TRIOS_VERSION " - 32-bit kernel in Assembly and C++\n");
     vga_set_color(Color::LightGray, Color::Black);
 
     const BootInfo* info = boot_info();
@@ -26,10 +28,8 @@ extern "C" void kernel_main() {
         return;
     }
     kprintf("Boot OK: %u memory regions reported by the BIOS\n", info->count);
+    kprintf("Type 'help' to list the commands.\n");
 
     cpu_enable_interrupts();
-    for (;;) {  // echo keys until the shell arrives in milestone 4
-        int key = keyboard_read();
-        if (key < 0x80) console_putc(static_cast<char>(key));
-    }
+    shell_run();
 }

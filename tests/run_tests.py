@@ -15,6 +15,7 @@ import tempfile
 import time
 
 TIMEOUT = 20
+PROMPT = "trios> "
 
 # Characters whose QEMU key name differs from the character itself.
 KEYS = {
@@ -108,6 +109,19 @@ class VM:
             time.sleep(0.02)
         raise AssertionError(f"timed out waiting for {text!r}; got:\n{self.output()[start:]}")
 
+    def ready(self):
+        self.wait_for(PROMPT)
+
+    def run(self, line):
+        """Types a command and returns what it printed."""
+        start = len(self.output())
+        self.type(line + "\n")
+        output = self.wait_for("\n" + PROMPT, start)
+        return output.split("\n", 1)[1].rsplit(PROMPT, 1)[0]
+
+    def wait_for_exit(self):
+        self.process.wait(TIMEOUT)
+
     def close(self):
         if self.process.poll() is None:
             self.process.kill()
@@ -120,22 +134,75 @@ def check(output, *expected):
         assert text in output, f"expected {text!r} in:\n{output}"
 
 
+def equal(actual, expected):
+    assert actual == expected, f"expected {expected!r}, got {actual!r}"
+
+
 # --- Tests: every function named test_* runs in its own fresh VM -------------
 
 def test_boot(vm):
-    check(vm.wait_for("reported by the BIOS"), "TriOS stage 2", "TriOS kernel", "Boot OK")
+    check(vm.wait_for(PROMPT), "TriOS stage 2", "32-bit kernel", "Boot OK", "Type 'help'")
 
 
 def test_keyboard(vm):
-    vm.wait_for("reported by the BIOS")
-    vm.type("Hello, World! 1+2*(3-4)=x_\n")
-    vm.wait_for("Hello, World! 1+2*(3-4)=x_\n")
+    vm.ready()
+    equal(vm.run("echo Hello, World! 1+2*(3-4)=x_"), "Hello, World! 1+2*(3-4)=x_\n")
+    equal(vm.run("echo  two  spaces"), "two  spaces\n")
+    equal(vm.run("echo abX\bc"), "abc\n")
 
 
 def test_exception_shows_panic(vm):
-    vm.wait_for("reported by the BIOS")
+    vm.ready()
     vm.qmp("inject-nmi")
     check(vm.wait_for("System halted."), "KERNEL PANIC: Non-maskable interrupt", "vector=2", "eip=0010")
+
+
+def test_system_commands(vm):
+    vm.ready()
+    check(vm.run("help"), "System", "echo", "crash")
+    check(vm.run("help echo"), "Print text", "Usage: echo <text>")
+    check(vm.run("about"), "Assembly")
+    check(vm.run("uptime"), "Up 00:00:")
+    equal(vm.run("clear"), "")
+    equal(vm.run("color yellow blue"), "")
+    check(vm.run("color nope"), "Unknown color")
+    check(vm.run("color red red"), "must differ")
+    check(vm.run("nonsense"), "Unknown command: nonsense")
+    equal(vm.run(""), "")
+
+
+def test_history(vm):
+    vm.ready()
+    vm.run("echo first")
+    vm.run("echo second")
+    check(vm.run("history"), "1  echo first", "2  echo second", "3  history")
+    start = len(vm.output())
+    for key in ("up", "up", "up", "down", "ret"):  # history, second, first, second
+        vm.key(key)
+    check(vm.wait_for("\n" + PROMPT, start), "\nsecond\n")
+
+
+def test_long_line_is_limited(vm):
+    vm.ready()
+    equal(vm.run("echo " + "a" * 200), "a" * 122 + "\n")
+
+
+def test_crash(vm):
+    vm.ready()
+    vm.type("crash\n")
+    check(vm.wait_for("System halted."), "KERNEL PANIC: Divide error", "vector=0", "ecx=00000000")
+
+
+def test_reboot(vm):
+    vm.ready()
+    vm.type("reboot\n")
+    vm.wait_for_exit()  # QEMU runs with -no-reboot, so a reset ends it
+
+
+def test_halt(vm):
+    vm.ready()
+    vm.type("halt\n")
+    vm.wait_for_exit()
 
 
 def main():
