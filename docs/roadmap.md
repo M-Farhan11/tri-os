@@ -5,7 +5,7 @@
 | 0 | Repository and documentation | `main` | Yes |
 | 1 | Toolchain, CI, bootloader to protected mode | `feat/toolchain-boot` | Yes |
 | 2 | C++ kernel printing to VGA and serial | `feat/kernel-core` | Yes |
-| 3 | Interrupts, keyboard, timer, panic screen | `feat/interrupts-drivers` | |
+| 3 | Interrupts, keyboard, timer, panic screen | `feat/interrupts-drivers` | Yes |
 | 4 | Shell and basic commands | `feat/shell` | |
 | 5 | Assembly toolkit | `feat/asm-toolkit` | |
 | 6 | Memory manager | `feat/memory-manager` | |
