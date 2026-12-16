@@ -16,3 +16,31 @@
 C++ and Assembly meet through **cdecl**: arguments are pushed right to left, the
 result returns in `eax`, the caller cleans the stack, and `ebx esi edi ebp` must
 be preserved by the called function.
+
+## Modules
+
+**Interrupts.** The CPU pushes an error code for only some exceptions. The other
+stubs push a 0, so one C++ structure describes every case.
+
+**Keyboard.** The handler only stores keys in a ring buffer. The slow work
+happens outside the interrupt.
+
+**Heap.** First fit: take the first free block that is large enough and split off
+the rest. Freed blocks merge with free neighbours to limit fragmentation. Each
+header carries a marker, so a double free or a bad pointer causes a panic
+instead of silent damage. The cost is a linear search, which is fine at this scale.
+
+**RAM file system.** A fixed table of 32 entries with contents on the heap. New
+content is fully built before the old is freed, so a failed write changes nothing.
+
+**Shell.** Commands are rows in tables. Adding one means writing a handler and
+adding a row; `help` picks it up automatically.
+
+**Assembly math.** C++ cannot read the overflow flag and signed overflow is
+undefined behaviour there, so `calc` uses Assembly with `seto`. `idiv` crashes on a
+zero divisor and on -2^31 / -1, so both are checked first.
+
+## Testing
+`tests/run_tests.py` boots the real image in QEMU, presses emulated keys and reads
+the serial mirror of the screen. Nothing is mocked, so a passing test covers the
+bootloader, drivers and shell together.

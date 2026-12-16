@@ -1,6 +1,6 @@
 # Current state
 
-**Version:** pre-release
+**Version:** 1.0.0. All planned milestones are complete.
 
 ## Works
 - Repository and documentation
@@ -14,9 +14,16 @@
 - RAM file system: `ls cat write append rm`
 
 ## Not built yet
-- Final documentation (milestone 8) of the [roadmap](roadmap.md)
+- Viva preparation document
+- The extension ideas in the [roadmap](roadmap.md)
+
+## Tests
+15 automated tests run locally with `make test` and on every pull request.
 
 ## Known limits
 - The kernel binary may be at most 448 KB (the loader's temporary area)
+- Files are lost on reboot; at most 32 files of 64 KB, names up to 23 characters
+- Runs in ring 0 only, with no memory protection: a bad pointer can damage the kernel
+- Tested in QEMU only, not on real hardware
 - US keyboard layout only; numeric keypad digits are ignored
 - Shell lines hold at most 127 characters; the cursor cannot move left within a line

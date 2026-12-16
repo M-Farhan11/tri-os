@@ -1,2 +1,2 @@
 #pragma once
-#define TRIOS_VERSION "0.7.0"
+#define TRIOS_VERSION "1.0.0"
