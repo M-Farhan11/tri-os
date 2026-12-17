@@ -588,7 +588,7 @@ def speak(text):
 
 
 def record_utterance(max_wait=6.0, max_len=10.0, silence=0.6):
-    """Record 16 kHz mono until ~0.6 s of silence after speech (shorter feels laggy-free without
+    """Record 8 kHz mono until ~0.6 s of silence after speech (shorter feels laggy-free without
     cutting normal pauses between words). Returns WAV bytes or None."""
     try:
         import numpy as np
@@ -596,7 +596,9 @@ def record_utterance(max_wait=6.0, max_len=10.0, silence=0.6):
     except ImportError:
         log("voice input needs: pip install sounddevice numpy")
         return None
-    rate, block = 16000, 1600  # 100 ms blocks
+    # 8 kHz (telephone quality) halves the upload; Whisper transcribes it as well as 16 kHz, and on a
+    # slow uplink (~15 KB/s measured) a 16 kHz clip could not finish uploading before the timeout.
+    rate, block = 8000, 800  # 100 ms blocks
     frames, started, quiet, waited = [], False, 0.0, 0.0
     with sd.InputStream(samplerate=rate, channels=1, dtype="int16", blocksize=block) as stream:
         # The first 300 ms set the room's noise floor; speech must be clearly louder.
@@ -628,6 +630,7 @@ def record_utterance(max_wait=6.0, max_len=10.0, silence=0.6):
 
 def transcribe(wav):
     """Groq Whisper first, Gemini audio understanding as the fallback."""
+    timeout = STT_TIMEOUT + len(wav) / 8000  # give the upload itself time at 8 KB/s on a slow link
     if os.environ.get("GROQ_API_KEY"):
         try:
             boundary = uuid.uuid4().hex
@@ -638,7 +641,7 @@ def transcribe(wav):
                     "Content-Type: audio/wav\r\n\r\n").encode() + wav + f"\r\n--{boundary}--\r\n".encode()
             data = http_post("https://api.groq.com/openai/v1/audio/transcriptions", body,
                              {"Authorization": f"Bearer {os.environ['GROQ_API_KEY']}",
-                              "Content-Type": f"multipart/form-data; boundary={boundary}"}, STT_TIMEOUT)
+                              "Content-Type": f"multipart/form-data; boundary={boundary}"}, timeout)
             return json.loads(data).get("text", "").strip()
         except Exception as e:
             log("groq speech-to-text failed:", short_error(e))
@@ -650,7 +653,7 @@ def transcribe(wav):
                 {"contents": [{"role": "user", "parts": [
                     {"text": "Transcribe this audio exactly. Reply with the transcript only."},
                     {"inlineData": {"mimeType": "audio/wav", "data": base64.b64encode(wav).decode()}}]}]},
-                {"x-goog-api-key": os.environ["GEMINI_API_KEY"]}, timeout=STT_TIMEOUT)
+                {"x-goog-api-key": os.environ["GEMINI_API_KEY"]}, timeout=timeout)
             return data["candidates"][0]["content"]["parts"][0]["text"].strip()
         except Exception as e:
             log("gemini speech-to-text failed:", short_error(e))
