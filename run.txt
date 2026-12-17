@@ -1,0 +1,79 @@
+TriOS: how to build, run and test
+=================================
+
+All commands run from the repository root (D:\Workspace\Projects\trios).
+First-time setup of the tools (MSYS2, nasm, clang, qemu): see requirements.txt and docs/usage.md.
+
+PowerShell needs the MSYS2 wrapper below. In an MSYS2 UCRT64 shell or Linux/WSL, run just the part
+inside the quotes (for example: make run).
+
+  $msys = "C:\msys64\usr\bin\bash.exe"
+
+
+1. Build
+--------
+  & $msys -c 'export PATH=/ucrt64/bin:/usr/bin:$PATH; make'
+
+  Clean rebuild:
+  & $msys -c 'export PATH=/ucrt64/bin:/usr/bin:$PATH; make clean; make'
+
+
+2. Run the desktop (QEMU window)
+--------------------------------
+  & $msys -c 'export PATH=/ucrt64/bin:/usr/bin:$PATH; make run'
+
+  Sign in:  admin / trios   (administrator)
+            guest / guest   (standard user)
+
+
+3. Run with the Alex voice assistant (two terminals)
+----------------------------------------------------
+  One-time: put GROQ_API_KEY and/or GEMINI_API_KEY in .env (see ALEX_KEYS_SETUP.txt).
+            Never commit .env. With no key, Alex still works using simple local rules.
+  Optional microphone support:  python -m pip install sounddevice numpy
+
+  Terminal 1 (bridge, start it first):
+    python tools/alex_bridge.py            type requests here, or press Enter on an empty line to talk
+    python tools/alex_bridge.py --wake     hands-free: say "Hey Alex, ..."
+
+  Terminal 2 (TriOS):
+    & $msys -c 'export PATH=/ucrt64/bin:/usr/bin:$PATH; make run'
+
+  In TriOS: sign in, then click the Alex pill on the taskbar (or press Ctrl+Alt+A).
+  From the desktop Terminal app you can also type:  alex open the calculator
+
+  Things to try:
+    open the calculator / close the calculator
+    open the network tab in settings
+    what's my CPU usage? / what tasks are running?
+    what's on my screen?
+    remind me in 1 minute to stretch
+    type hello world
+    copy the calculator result
+
+
+4. Tests
+--------
+  Full QEMU suite (37 tests, about 10 minutes):
+    & $msys -c 'export PATH=/ucrt64/bin:/usr/bin:$PATH; make test'
+
+  One test by name:
+    & $msys -c 'export PATH=/ucrt64/bin:/usr/bin:$PATH; python3 tests/run_tests.py -k alex'
+
+  Alex bridge unit tests (no network or keys needed):
+    python tools/test_alex_bridge.py
+
+
+5. Debug with GDB
+-----------------
+  & $msys -c 'export PATH=/ucrt64/bin:/usr/bin:$PATH; make debug'
+  QEMU waits for GDB on port 1234.
+
+
+Useful shell commands inside TriOS (CLI or desktop Terminal)
+------------------------------------------------------------
+  help                      list every command
+  top, sysinfo, win         CPU, memory, tasks, disk, network, windows
+  head/tail <file> [n], wc <file>, find <text>
+  bench, cpuid, disasm asm_fill32        Assembly benchmarks, CPU info, disassembler
+  desktop                   start the graphical desktop from the CLI
