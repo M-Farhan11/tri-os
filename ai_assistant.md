@@ -20,6 +20,12 @@
 | Live queries: cpu, mem, disk, net, tasks, uptime, time, windows, security (`query`) answered in a spoken sentence | TESTED | `diag_query`, `answer_from_data`, QEMU plans ID 8-9 |
 | Screen context on every poll (focused app/tab, windows, desktop, cpu, mem, locked) and a six-turn memory | TESTED | `screen_context`, `Bridge.history` |
 | Speed: exact commands answered instantly without the LLM, kept-alive HTTPS (2-6 s → 0.3-0.5 s per call), 100 ms polling while busy, early speech | TESTED | `fast_route`, `Pool`, `POLL_BUSY` |
+| Screen vision: "what's on my screen" takes a QMP screendump (127.0.0.1:4444) and asks Gemini; refused before sign-in or while locked (the login screen shows demo passwords) | TESTED | bridge `look`, `screen_png`, `describe_screen` |
+| Reminders: "remind me in 10 minutes to stretch" (1-1440 min, 80 chars), shown as a toast via the guest `notify` op; timers live in the bridge only | TESTED | bridge `remind`, guest `notify`, QEMU plan ID 10 |
+| Dictation: "type hello world" appends printable text (200 chars) to the Text Editor | TESTED | guest `type_text`, `editor_append`, QEMU plan ID 11 |
+| Clipboard: "copy the calculator result" copies from calc, editor, browser, terminal or This PC; the reply never echoes the text and Alex never reads the clipboard | TESTED | guest `copy_from`, QEMU plan ID 12 |
+| Security alerts: failed sign-ins, changed protected files and a failed boot check ride on the next poll (`;alert=`) and are spoken once | TESTED | `security_now`, `security_alert_text`, QEMU wrong-password check |
+| Terminal: `alex <request>` in the desktop Terminal goes through the same typed-prompt path | TESTED | `alex_submit`, `cmd_alex` |
 
 Wire protocol (guest ⇄ bridge): `GET /next?user=&ctx=focus=settings/Network;wins=settings*,calc-;desk=1;cpu=12;mem=30` → `STATE=`, `KEYS=`, `ID=`, `PROVIDER=`, `HEARD=`, `ACT=op:arg` (repeatable), `SAY=` (with `{user}`/`{result}`); guest replies `GET /ack?id=&ok=0|1&res=`. Typed prompts: `GET /prompt?user=&text=`; mic: `GET /listen`. Keys setup: [ALEX_KEYS_SETUP.txt](ALEX_KEYS_SETUP.txt). Security: [SECURITY.md](SECURITY.md).
 
