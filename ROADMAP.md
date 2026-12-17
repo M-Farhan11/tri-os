@@ -3,7 +3,7 @@
 States follow `plan.md`: NOT STARTED, PLANNED, IN PROGRESS, IMPLEMENTED, TESTED, VERIFIED, BLOCKED.
 "BLOCKED" means the QEMU `i386` target or the 448 KB kernel budget prevents it without a larger redesign.
 
-## Alex v2 + COAL performance (IN PROGRESS, branch `feat/alex-v2`, one commit per line)
+## Alex v2 + COAL performance (IMPLEMENTED, one commit per line)
 
 Order approved: A → B → D → E → C → F. Every row is one commit that builds with 0 warnings and passes tests.
 
@@ -26,15 +26,15 @@ Order approved: A → B → D → E → C → F. Every row is one commit that bu
 | D5 | `asm_glyph_blit` text rendering | GUI tests |
 | D6 | Extended `cpuinfo` (brand, cache, features, measured MHz) | CLI test |
 | D7 | `disasm` command (common x86 opcodes) | CLI test decodes `memcpy` |
-| E1 | Cursor-only redraw on mouse moves | bench frame cycles |
-| E2 | Present only changed regions | bench frame cycles |
-| E3 | Remove forced 250 ms full redraw; timed regions only | Idle CPU measured in Diagnostics |
+| E1 | Cursor-only redraw on mouse moves (save/restore the 10x15 patch under the cursor) | Screendump: fast-path frame equals the next full frame |
+| E2 | Present only changed regions: measured and **dropped**. Under QEMU TCG, comparing or reading a shadow buffer costs as much as copying the whole 3 MB frame | `bench` measurements |
+| E3 | Forced idle redraw 250 ms to 1 s; Alex changes mark the frame dirty at once. Wallpaper rows use `rep stosd` | Idle CPU 52-56% to 13-14% |
 | C1 | On-demand screen vision (QMP screendump → Gemini), `look` intent | Bridge unit test |
 | C2 | Timers and reminders (`remind`, Alex `remind` op) | CLI test |
-| C3 | Dictation into Text Editor (Alex `note` op) | QEMU Alex test |
-| C4 | Clipboard ops for Alex (copy result, read clipboard) | QEMU Alex test |
+| C3 | Dictation into Text Editor (Alex `type_text` op) | QEMU Alex test |
+| C4 | Clipboard: Alex `copy_from` copies an app's result. Alex never reads the clipboard back | QEMU Alex test |
 | C5 | Proactive security alerts spoken by Alex | Bridge unit test |
-| F1 | `alex <request>` terminal command | CLI test |
+| F1 | `alex <request>` terminal command (desktop Terminal only) | CLI + QEMU Alex test |
 | F2 | `win`, `top`, `sysinfo` commands (reuse A1/A3) | CLI test |
 | F3 | `head`, `tail`, `wc`, `find` | CLI test |
 
