@@ -10,6 +10,22 @@ TriOS boots via a custom two-stage BIOS bootloader into a protected-mode, paged 
 
 ---
 
+##How to Test Alex Right Now (Two PowerShell Windows)
+
+###Terminal 1 — Start the Host Voice/LLM Bridge:
+
+##powershell
+>cd "D:\CUIWAH\5th sem\COL\semester project\tri-os"
+>python tools/alex_bridge.py --wake
+
+(Or run python tools/alex_bridge.py without --wake if you prefer pressing Enter to talk or typing commands directly.)
+
+###Terminal 2 — Boot TriOS Desktop OS in QEMU:
+
+#powershell
+>cd "D:\CUIWAH\5th sem\COL\semester project\tri-os"
+>"C:\msys64\usr\bin\bash.exe" -c 'export PATH=/ucrt64/bin:/usr/bin:$PATH; make run'
+
 ## Starting Terminal Commands
 
 ### Option 1: Windows PowerShell (from the repository folder)
