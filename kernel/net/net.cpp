@@ -570,20 +570,29 @@ HttpStatus net_http_get(const char* url, char* out, int cap, int* out_len) {
     int rlen = 0;
     const char* s1 = "GET ";
     for (int i = 0; s1[i]; i++) req[rlen++] = s1[i];
-    for (int i = 0; path[i] && rlen < 520; i++) req[rlen++] = path[i];
+    for (int i = 0; path[i] && rlen < 500; i++) req[rlen++] = path[i];
     const char* s2 = " HTTP/1.1\r\nHost: ";
     for (int i = 0; s2[i]; i++) req[rlen++] = s2[i];
-    for (int i = 0; host[i] && rlen < 590; i++) req[rlen++] = host[i];
-    const char* s3 = "\r\nConnection: close\r\n\r\n";
-    for (int i = 0; s3[i]; i++) req[rlen++] = s3[i];
+    for (int i = 0; host[i] && rlen < 560; i++) req[rlen++] = host[i];
+    const char* s3 = "\r\nUser-Agent: TriOS/3.0\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n";
+    for (int i = 0; s3[i] && rlen < 638; i++) req[rlen++] = s3[i];
 
     send_tcp(0x18, req, rlen);  // PSH+ACK
     tcp_conn.seq += static_cast<uint32_t>(rlen);
 
     end = timer_ticks() + 250;
+    int last_rx = 0;
+    uint32_t idle_since = timer_ticks();
     while (static_cast<int32_t>(timer_ticks() - end) < 0 && !tcp_conn.fin_seen && !tcp_conn.reset &&
            tcp_conn.rx_len < cap - 1) {
         net_poll();
+        if (tcp_conn.rx_len != last_rx) {
+            last_rx = tcp_conn.rx_len;
+            idle_since = timer_ticks();
+        } else if (last_rx > 0 && (timer_ticks() - idle_since) >= 35) {
+            // Stop waiting on HTTP/1.1 keep-alive servers that leave the socket open after sending body.
+            break;
+        }
     }
     send_tcp(0x11);  // FIN+ACK
     tcp_conn.active = false;

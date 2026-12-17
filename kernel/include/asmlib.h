@@ -21,6 +21,7 @@ void* memcpy(void* dest, const void* src, size_t count);
 void* memmove(void* dest, const void* src, size_t count);
 void* memset(void* dest, int value, size_t count);
 int memcmp(const void* a, const void* b, size_t count);
+void fast_blit_rgba32(uint32_t* dst, const uint32_t* src, uint32_t dwords);
 
 // string.asm
 size_t strlen(const char* text);

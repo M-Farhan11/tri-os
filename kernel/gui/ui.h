@@ -38,23 +38,41 @@ inline void ui_scrollbar(int x, int y, int h, int offset, int visible, int total
     gfx_round_rect(x + 1, ty + 1, 6, th - 2, 2, t.accent, 0);
 }
 
-inline void ui_box(int x, int y, int w, int h, const char* text, bool focused, bool masked = false) {
+inline void ui_box(int x, int y, int w, int h, const char* text, bool focused,
+                   bool masked = false, const char* placeholder = nullptr) {
     const Theme& t = gfx_theme();
     gfx_round_rect(x, y, w, h, 3, t.surface_alt, focused ? t.border_focus : t.border);
     char disp[64];
     int n = 0;
     int max_c = (w - 14) / FONT_W;
     if (max_c > 63) max_c = 63;
-    if (text) {
+    if (text && text[0]) {
         int len = static_cast<int>(strlen(text));
         int start = len > max_c ? len - max_c : 0;
         for (int i = start; text[i] && n < 63; i++) disp[n++] = masked ? '*' : text[i];
+        disp[n] = '\0';
+        gfx_draw_text(x + 6, y + (h - FONT_H) / 2, disp, t.text);
+    } else if (placeholder && !focused) {
+        gfx_draw_text(x + 6, y + (h - FONT_H) / 2, placeholder, t.text_muted, max_c);
     }
-    disp[n] = '\0';
-    gfx_draw_text(x + 6, y + (h - FONT_H) / 2, disp, t.text);
     if (focused) {
         gfx_fill_rect(x + 6 + n * FONT_W, y + 5, 2, h - 10, t.accent);
     }
+}
+
+inline void ui_nav_item(int x, int y, int w, int h, IconId icon, const char* label, bool active) {
+    const Theme& t = gfx_theme();
+    bool hov = ui_in(ui_cursor_x, ui_cursor_y, x, y, w, h);
+    if (active || hov) gfx_round_rect(x, y, w, h, 3, active ? t.surface_hover : t.surface_alt, 0);
+    if (active) gfx_fill_rect(x + 2, y + 6, 3, h - 12, t.accent);
+    gfx_draw_icon(x + 10, y + (h - 16) / 2, 16, icon);
+    gfx_draw_text(x + 32, y + (h - FONT_H) / 2, label, active ? t.text : t.text_muted, (w - 36) / FONT_W);
+}
+
+inline void ui_toggle(int x, int y, bool on) {
+    const Theme& t = gfx_theme();
+    gfx_round_rect(x, y, 36, 18, 3, on ? t.accent : t.surface_alt, on ? t.accent : t.text_muted);
+    gfx_round_rect(on ? x + 20 : x + 3, y + 3, 12, 12, 2, 0xFFFFFFFF, 0);
 }
 
 inline void ui_bar(int x, int y, int w, int h, int pct, uint32_t fill) {

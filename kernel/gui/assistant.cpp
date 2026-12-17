@@ -228,7 +228,7 @@ bool run_action(const char* act, char* res, int cap, uint32_t id, const char* sa
         if (kv(arg, "dark", v, sizeof(v))) gfx_set_dark(v[0] == '1');
         if (kv(arg, "wallpaper", v, sizeof(v))) gfx_set_wallpaper(static_cast<int>(parse_u32(v) & 3));
         if (kv(arg, "accent", v, sizeof(v))) {
-            if (strcmp(v, "blue") == 0) gfx_set_accent(0xFF3B82F6);
+            if (strcmp(v, "blue") == 0) gfx_set_accent(0xFF0078D4);
             else if (strcmp(v, "orange") == 0) gfx_set_accent(0xFFE95420);
             else if (strcmp(v, "green") == 0) gfx_set_accent(0xFF10B981);
             else if (strcmp(v, "violet") == 0) gfx_set_accent(0xFF8B5CF6);
