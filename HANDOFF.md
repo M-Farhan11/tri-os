@@ -1,89 +1,111 @@
 # TriOS Comprehensive Developer Handoff (`HANDOFF.md`)
 
-> **Audience:** Hamza Ali, Akif Naveed, Farhan (M-Farhan11), and any Cloud/CLI coding agent resuming development on **TriOS**.  
-> **Rule:** Never break `main`. Every change must keep `make clean && make && make test` passing (**37/37 tests**) with `0` compiler warnings (`-Wall -Wextra -fstack-protector-strong`).
+> **Audience:** Hamza Ali, Akif Naveed, Farhan (M-Farhan11), and any Cloud/CLI coding agent resuming development on **TriOS**.
+> **Rule:** Never break `main`. Every change must keep `make clean && make && make test` passing (**37/37 tests**) and `python tools/test_alex_bridge.py` passing (**45/45**), with `0` compiler warnings (`-Wall -Wextra -fstack-protector-strong`).
 
 ---
 
 ## 1. Executive Project Status
 - **Repository:** `https://github.com/M-Farhan11/tri-os.git`
-- **Branch / Latest Code Commit:** `main` @ `c82c83a` (`Complete virtual OS hardening, UI polish, Image Viewer, viva docs, 34/34 tests`)
-- **Current Milestone:** Virtual Desktop OS semester-project release **complete & verified** on QEMU (`qemu-system-i386`).
-- **Build Health:** `0` warnings, `0` errors; `build/kernel.bin` = **`258,664` bytes** out of **`458,752` bytes** maximum allowed (`~290 KB` headroom remaining).
-- **Test Health:** **37/37 automated QEMU + QMP tests PASS** (`make test`) + **30/30** Alex bridge unit tests.
-- **V3 work (branch `feat/alex-assistant`):** Alex assistant, boot splash, Diagnostics, Security Center rewrite, measured boot/FIM/firewall, priority scheduling, shortcuts/snapping/virtual desktops/clipboard/drag-and-drop. Feature states: [plan.md](plan.md) §6b; threat models: [SECURITY.md](SECURITY.md); tests: [TESTING.md](TESTING.md); roadmap: [ROADMAP.md](ROADMAP.md).
-- **Alex v2 + COAL performance (branch `feat/alex-v2`, one commit per roadmap row in [ROADMAP.md](ROADMAP.md)):** window/tab/desktop control, live system queries (`diag_query`), screen context and memory, instant fast path and pooled HTTPS for Alex; `asmlib/pixel.asm` (fills, blending, glyphs), `asmlib/sha256.asm`, `asm_rdtsc`, and the `bench`, extended `cpuid` and `disasm` commands. Details: [ai_assistant.md](ai_assistant.md) §0, [docs/viva.md](docs/viva.md).
-- **Target Execution Model:** Pure virtual QEMU machine (`qemu-system-i386`, `-vga std`, PS/2 kbd/mouse, Primary ATA PIO IDE, Intel `82540EM` `e1000` SLIRP NIC); physical bare-metal hardware is explicitly out of scope for this semester project.
+- **Branch:** everything is merged into `main`. Feature work happens on `feat/*` / `fix/*` / `docs/*` branches and reaches `main` only after CI passes.
+- **Current milestone:** virtual desktop OS with the Windows 11 UI, the Alex AI assistant (v2) and the COAL Assembly performance work, all **complete and verified** on QEMU (`qemu-system-i386`).
+- **Build health:** `0` warnings, `0` errors; `build/kernel.bin` = **`337,368` bytes** of **`458,752`** allowed (~118 KB headroom).
+- **Test health:** **37/37** QEMU + QMP tests (`make test`, also in GitHub Actions CI) and **45/45** Alex bridge unit tests.
+- **What landed most recently (in order):**
+  1. **Alex v2** (one commit per row of [ROADMAP.md](ROADMAP.md)): window/tab/desktop control, live system queries (`diag_query`), screen context + six-turn memory, instant fast path, pooled HTTPS, 100 ms busy polling.
+  2. **COAL Assembly:** `asmlib/pixel.asm` (`asm_fill32`, `asm_blend_row`, `asm_glyph_blit`), `asmlib/sha256.asm`, `asm_rdtsc`; commands `bench`, extended `cpuid`, `disasm`.
+  3. **Windows 11 UI (Hamza):** centered taskbar, Start menu, Settings Home dashboard, This PC Explorer with drives/tabs, readable HTTP/HTML Browser, HTTPS through the bridge's `/web` gateway, `rep movsd` blits.
+  4. **Alex extras:** screen vision (QMP screenshot to Gemini), reminders, dictation into the Text Editor, `copy_from` clipboard, spoken security alerts, `alex <request>` Terminal command.
+  5. **Rendering speed:** idle redraw once a second (idle CPU ~55% to ~14%), cursor-only repaint on mouse moves, wallpaper rows with `rep stosd`.
+  6. **Shell:** `top`, `sysinfo`, `win`, `head`, `tail`, `wc`, `find`.
+  7. **Fixes:** `grep` now checks read permission; idle time is no longer charged to the shell; web gateway pins the checked IP and rechecks every redirect; voice recorded at 8 kHz with an upload-sized speech-to-text timeout (slow uplinks).
+- **Docs for the viva:** [viva-prep/](viva-prep/) (architecture, dependencies, user flows, features, contributions, all with Mermaid diagrams), [docs/viva.md](docs/viva.md). Run commands: [run.txt](run.txt).
+- **Target execution model:** pure virtual QEMU machine (`-vga std`, PS/2 kbd/mouse, primary ATA PIO IDE, Intel `82540EM` `e1000` SLIRP NIC, QMP on `127.0.0.1:4444` for `make run`). Bare-metal hardware is out of scope.
 
 ---
 
-## 2. Exact Idea vs Implementation Coverage
+## 2. Idea vs Implementation Coverage
 
-| Idea / Component | Original Goal | Current Implemented Reality | Pending / Gap |
-|---|---|---|---|
-| **Two-Stage BIOS Boot** | Stage 1 MBR -> Stage 2 logo, E820, A20, protected mode | **100% Complete.** Non-destructive `a20_is_on`, bounded COM1 LSR, splash + progress bar, E820 `0x500` `BootInfo` | Loading kernels > `458,752` B above 1 MB directly |
-| **Assembly + C++ Kernel** | C++17 freestanding + NASM cdecl routines, IDT/GDT/PIC/PIT | **100% Complete.** 256-vector IDT (`CR2` on `#PF`), TSS `0x28`, `-fstack-protector-strong`, 100 Hz PIT, `asmlib` checked math/strings/cpuid | `x86_64` 64-bit long mode (NX/SMEP/SMAP/ASLR) |
-| **Memory & Tasking** | PMM, 32-bit paging, guarded stacks, Ring-3 `ELF32`, `INT 0x80` | **100% Complete.** 4 KB PMM bitmap, 2-level paging (`CR0.PG`), guarded stacks (`0x40000000+` / `0xE0000000+`), 8 tasks, isolated `CR3` ELF32, 7 syscalls | Dynamic heap per-user-process (`SYS_SBRK`), `waitpid`, IPC |
-| **Persistent Storage** | Real disk FS replacing volatile RAMFS | **100% Complete (`TRFS v2`).** ATA PIO `0x1F0`, LBA `1024+`, 64 slots, hierarchical dirs, UID + hex ACL `mode`, `mtime` | File size > `64 KB`, slots > `64`, wear-leveling/inode bitmap |
-| **Desktop GUI & WM** | Windows 11 / Ubuntu-style virtual OS desktop | **95% Complete.** Bochs BGA `1024x768x32` double buffer, PS/2 mouse IRQ 12, hover states, drag/min/max/corner-resize, Login/Lock, Start, Search, Tray, Calendar | Edge-resize (currently bottom-right corner grip) |
-| **Native Apps (11 + Utility)** | My PC, Terminal, Browser, Settings, Task Mgr, Security, App Mgr, Editor, Calc, Recovery, Image Viewer, Screenshot | **100% Core Functional.** All 11 apps + `desktop_take_screenshot()` (`.bmp` to `shots/`) integrated and live | Window scrollbar drag thumb (currently `^`/`v` buttons + visual thumb) |
-| **Crypto & Security** | Real auth, hashing, throttling, ACLs, audit log | **95% Complete.** FIPS `SHA-256`, `HMAC`, `PBKDF2-SHA256`, SHA-256/`RDTSC` CSPRNG, `FS_MODE_PRIVATE` `0x60` on `users.db`/`audit.log`, pre-login Recovery isolation, `-fstack-protector-strong` | First-boot custom password setup (seeded demo passwords remain for grading) |
-| **Networking & Browser** | Real NIC + TCP/IP + HTTP browser (plus future AI agent) | **75% Complete.** Intel `e1000`, Ethernet, ARP, IPv4, ICMP (`ping`), DHCP, UDP, DNS, TCP (`net_http_get`), multi-tab HTTP browser | **TLS 1.2/1.3 (HTTPS)** (`mbedTLS` + X.509) & full HTML/JS DOM engine; **Voice AI Assistant ("Alex")** (see [ai_assistant.md](ai_assistant.md)) |
+| Idea / Component | Current reality | Pending / Gap |
+|---|---|---|
+| **Two-stage BIOS boot** | **Complete.** Non-destructive A20 check, splash + progress bar, E820 `BootInfo` at `0x500`, protected mode | Loading kernels > `458,752` B directly above 1 MB |
+| **Assembly + C++ kernel** | **Complete.** 256-vector IDT (`CR2` on `#PF`), TSS `0x28`, stack canaries, 100 Hz PIT, `asmlib` (memory, string, math, cpu, pixel, sha256), `bench`, `disasm` | 64-bit long mode (NX/SMEP/SMAP) |
+| **Memory & tasking** | **Complete.** PMM bitmap, 2-level paging, guard pages, 8 tasks with `nice` priorities, per-process `CR3` ELF32, 7 syscalls, idle-correct CPU accounting | `SYS_SBRK`, `waitpid`, IPC |
+| **Persistent storage** | **Complete (`TRFS v2`).** ATA PIO, LBA `1024+`, 64 slots, folders, UID + hex ACLs, `mtime`; integrity manifest at LBA `1000` | Files > 64 KB, > 64 slots |
+| **Desktop GUI & WM** | **Complete.** Windows 11 shell (centered taskbar, Start, Search, notifications, calendar), drag/min/max/resize/snap, 4 virtual desktops, clipboard history, drag-and-drop, cursor fast path | Edge-resize (corner grip only) |
+| **Native apps (13)** | This PC, Terminal, Browser, Settings (+Home), Task Manager, Security Center, App Manager, Text Editor, Calculator, Recovery, Image Viewer, Alex, System Diagnostics | Scrollbar thumb drag |
+| **Crypto & security** | **Complete for scope.** SHA-256 (compression in Assembly), HMAC, PBKDF2, CSPRNG, throttling, lock + auto-lock, audit log, measured boot, FIM, firewall, ACL-checked file commands | First-boot password setup (demo passwords kept for grading) |
+| **Networking & Browser** | Intel `e1000`, Ethernet, ARP, IPv4, ICMP, DHCP, UDP, DNS, TCP/HTTP 1.x; HTTPS pages through the host `/web` gateway (public hosts only, redirects rechecked) | TLS inside the kernel; HTML/JS engine |
+| **Alex AI assistant** | **Complete (v2).** Host bridge (Groq, then Gemini, then local rules), voice (push-to-talk, `--wake`), allowlisted guest ops, Allow/Deny for state-changing shell commands, audit, locked refusal, vision, reminders, dictation, copy, alerts | Ideas: per-app richer actions; see [ROADMAP.md](ROADMAP.md) "Next" |
 
 ---
 
-## 3. Complete File Inventory (111 Tracked Files)
+## 3. File Inventory (152 tracked files)
 
-- **Boot & Linker:** [boot/stage1.asm](boot/stage1.asm), [boot/stage2.asm](boot/stage2.asm), [kernel/linker.ld](kernel/linker.ld), [Makefile](Makefile)
-- **Assembly Toolkit:** [asmlib/cpu.asm](asmlib/cpu.asm), [asmlib/math.asm](asmlib/math.asm), [asmlib/memory.asm](asmlib/memory.asm), [asmlib/string.asm](asmlib/string.asm), [asmlib/pixel.asm](asmlib/pixel.asm), [asmlib/sha256.asm](asmlib/sha256.asm); disassembler [kernel/shell/disasm.cpp](kernel/shell/disasm.cpp)
-- **Kernel Arch & Syscalls:** [kernel/kernel.cpp](kernel/kernel.cpp), [kernel/arch/entry.asm](kernel/arch/entry.asm), [kernel/arch/cpu.asm](kernel/arch/cpu.asm), [kernel/arch/gdt.asm](kernel/arch/gdt.asm), [kernel/arch/interrupts.asm](kernel/arch/interrupts.asm), [kernel/arch/interrupts.cpp](kernel/arch/interrupts.cpp), [kernel/arch/paging.asm](kernel/arch/paging.asm), [kernel/arch/ports.asm](kernel/arch/ports.asm), [kernel/arch/switch.asm](kernel/arch/switch.asm), [kernel/arch/panic.cpp](kernel/arch/panic.cpp), [kernel/arch/syscall.cpp](kernel/arch/syscall.cpp)
-- **Memory Management:** [kernel/mm/heap.cpp](kernel/mm/heap.cpp), [kernel/mm/pmm.cpp](kernel/mm/pmm.cpp), [kernel/mm/vmm.cpp](kernel/mm/vmm.cpp)
-- **Drivers & Storage:** [kernel/drivers/vga.cpp](kernel/drivers/vga.cpp), [kernel/drivers/serial.cpp](kernel/drivers/serial.cpp), [kernel/drivers/timer.cpp](kernel/drivers/timer.cpp), [kernel/drivers/keyboard.cpp](kernel/drivers/keyboard.cpp), [kernel/drivers/mouse.cpp](kernel/drivers/mouse.cpp), [kernel/drivers/fb.cpp](kernel/drivers/fb.cpp), [kernel/drivers/rtc.cpp](kernel/drivers/rtc.cpp), [kernel/drivers/pci.cpp](kernel/drivers/pci.cpp), [kernel/drivers/audio.cpp](kernel/drivers/audio.cpp), [kernel/drivers/ata.cpp](kernel/drivers/ata.cpp), [kernel/drivers/e1000.cpp](kernel/drivers/e1000.cpp), [kernel/fs/ramfs.cpp](kernel/fs/ramfs.cpp)
-- **Security, Net, Tasks & Lib:** [kernel/security/sha256.cpp](kernel/security/sha256.cpp), [kernel/security/auth.cpp](kernel/security/auth.cpp), [kernel/net/net.cpp](kernel/net/net.cpp), [kernel/task/task.cpp](kernel/task/task.cpp), [kernel/task/elf.cpp](kernel/task/elf.cpp), [kernel/lib/console.cpp](kernel/lib/console.cpp), [kernel/lib/klog.cpp](kernel/lib/klog.cpp), [kernel/lib/parse.cpp](kernel/lib/parse.cpp)
-- **GUI & Applications:** [kernel/gui/font.cpp](kernel/gui/font.cpp), [kernel/gui/gfx.cpp](kernel/gui/gfx.cpp), [kernel/gui/ui.h](kernel/gui/ui.h), [kernel/gui/apps_user.cpp](kernel/gui/apps_user.cpp), [kernel/gui/apps_sys.cpp](kernel/gui/apps_sys.cpp), [kernel/gui/desktop.cpp](kernel/gui/desktop.cpp)
-- **Shell & Commands:** [kernel/shell/shell.cpp](kernel/shell/shell.cpp), [kernel/shell/commands_system.cpp](kernel/shell/commands_system.cpp), [kernel/shell/commands_asm.cpp](kernel/shell/commands_asm.cpp), [kernel/shell/commands_memory.cpp](kernel/shell/commands_memory.cpp), [kernel/shell/commands_files.cpp](kernel/shell/commands_files.cpp), [kernel/shell/commands_tasks.cpp](kernel/shell/commands_tasks.cpp)
-- **Headers:** `kernel/include/*.h` (`26` header files)
-- **Tests & Docs:** [tests/run_tests.py](tests/run_tests.py), [plan.md](plan.md), [HANDOFF.md](HANDOFF.md), [context.md](context.md), [idea.md](idea.md), [architecture.md](architecture.md), [ai_assistant.md](ai_assistant.md), [SECURITY_AUDIT.md](SECURITY_AUDIT.md), [TESTING_REPORT.md](TESTING_REPORT.md), [TECHNICAL_ARCHITECTURE.md](TECHNICAL_ARCHITECTURE.md), [docs/viva.md](docs/viva.md), [docs/current-state.md](docs/current-state.md), [README.md](README.md)
+- **Boot & linker:** [boot/stage1.asm](boot/stage1.asm), [boot/stage2.asm](boot/stage2.asm), [kernel/linker.ld](kernel/linker.ld), [Makefile](Makefile)
+- **Assembly toolkit:** [asmlib/cpu.asm](asmlib/cpu.asm), [asmlib/math.asm](asmlib/math.asm), [asmlib/memory.asm](asmlib/memory.asm), [asmlib/string.asm](asmlib/string.asm), [asmlib/pixel.asm](asmlib/pixel.asm), [asmlib/sha256.asm](asmlib/sha256.asm)
+- **Kernel arch & syscalls:** [kernel/kernel.cpp](kernel/kernel.cpp), `kernel/arch/` (`entry.asm`, `cpu.asm`, `gdt.asm`, `interrupts.asm`, `interrupts.cpp`, `paging.asm`, `ports.asm`, `switch.asm`, `panic.cpp`, `syscall.cpp`)
+- **Memory:** `kernel/mm/` (`heap.cpp`, `pmm.cpp`, `vmm.cpp`)
+- **Drivers & storage:** `kernel/drivers/` (`vga`, `serial`, `timer`, `keyboard`, `mouse`, `fb`, `rtc`, `pci`, `audio`, `ata`, `e1000`), [kernel/fs/ramfs.cpp](kernel/fs/ramfs.cpp) (TRFS v2)
+- **Security, net, tasks, lib:** `kernel/security/` (`sha256.cpp`, `auth.cpp`, `integrity.cpp`), `kernel/net/` (`net.cpp`, `firewall.cpp`), `kernel/task/` (`task.cpp`, `elf.cpp`), `kernel/lib/` (`console.cpp`, `klog.cpp`, `parse.cpp`)
+- **GUI & apps:** `kernel/gui/` (`font.cpp`, `gfx.cpp`, `ui.h`, `desktop.cpp`, `apps_user.cpp`, `apps_sys.cpp`, `assistant.cpp` (Alex client), `diagnostics.cpp`, `bootsplash.cpp`, `clipboard.cpp`)
+- **Shell:** `kernel/shell/` (`shell.cpp`, `commands_system.cpp`, `commands_asm.cpp`, `commands_memory.cpp`, `commands_files.cpp`, `commands_tasks.cpp`, `disasm.cpp`)
+- **Headers:** `kernel/include/*.h` (39 files)
+- **Host tools (Python):** [tools/alex_bridge.py](tools/alex_bridge.py) (Alex bridge + `/web` gateway), [tools/test_alex_bridge.py](tools/test_alex_bridge.py), [tools/manifest.py](tools/manifest.py) (integrity manifest), [tests/run_tests.py](tests/run_tests.py) (QEMU suite), [scripts/setup.ps1](scripts/setup.ps1)
+- **Docs:** [README.md](README.md), [run.txt](run.txt), [CLAUDE.md](CLAUDE.md), [design.md](design.md), [context.md](context.md), [architecture.md](architecture.md), [ai_assistant.md](ai_assistant.md), [ALEX_KEYS_SETUP.txt](ALEX_KEYS_SETUP.txt), [ROADMAP.md](ROADMAP.md), [plan.md](plan.md), [TESTING.md](TESTING.md), [SECURITY.md](SECURITY.md), [DEPENDENCIES.md](DEPENDENCIES.md), [CONTRIBUTING.md](CONTRIBUTING.md), [viva-prep/](viva-prep/), `docs/` (`viva.md`, `current-state.md`, `usage.md`, `team.md`, ...)
 
 ---
 
 ## 4. Environment, Build & Run Commands
 
-### Toolchain Installed on Development Host (Windows MSYS2 UCRT64 at `C:\msys64`)
-- `nasm 3.02`, `clang++ 23.1.7` (`--target=i686-elf`), `ld.lld 23.1.7`, `llvm-objcopy`, `qemu-system-i386 11.1.4`, `make 4.4.1`, `python3 3.14.11`.
+Full copy-paste list: [run.txt](run.txt).
 
-### Running from Windows PowerShell
-Always invoke MSYS2 Bash with UCRT64 + `/usr/bin` on `PATH`:
+### Toolchain (Windows MSYS2 UCRT64 at `C:\msys64`)
+`nasm`, `clang++` (`--target=i686-elf`), `ld.lld`, `llvm-objcopy`, `qemu-system-i386`, `make`, `python3`. Never compile the kernel with MSYS2 `g++` (it targets Windows PE).
+
+### From Windows PowerShell
 ```powershell
 & "C:\msys64\usr\bin\bash.exe" -c 'export PATH=/ucrt64/bin:/usr/bin:$PATH; make clean && make'
 & "C:\msys64\usr\bin\bash.exe" -c 'export PATH=/ucrt64/bin:/usr/bin:$PATH; make test'
 & "C:\msys64\usr\bin\bash.exe" -c 'export PATH=/ucrt64/bin:/usr/bin:$PATH; make run'
+python tools/test_alex_bridge.py
 ```
 
-### Default Login & Boot Mode Switching
-- **Admin:** `admin` / `trios` (UID `0`, full access to `system/users.db`, `system/audit.log`, Recovery `Drop to CLI` & `Reset User FS`).
-- **Standard User:** `guest` / `guest` (UID `1`, denied read/write to `FS_MODE_PRIVATE` files and denied admin actions).
-- **GUI vs CLI:** Normal boot (`make run`) enters `desktop_run()`. Passing QEMU `-fw_cfg name=opt/trios,string=cli` skips GUI and enters serial `shell_run()` (used by headless unit tests; type `desktop` in CLI anytime to launch GUI).
+### Running Alex
+1. Keys go in `.env` at the repo root (`GROQ_API_KEY`, `GEMINI_API_KEY`); see [ALEX_KEYS_SETUP.txt](ALEX_KEYS_SETUP.txt). `.env` is git-ignored and wins over stale Windows variables.
+2. Optional mic: `python -m pip install sounddevice numpy`.
+3. Terminal 1: `python tools/alex_bridge.py` (or `--wake` for "Hey Alex"). Terminal 2: `make run`.
+4. In TriOS: sign in, click the Alex pill (`Ctrl+Alt+A`), or type `alex <request>` in the desktop Terminal.
+
+### Default login & boot modes
+- **Admin:** `admin` / `trios` (UID `0`). **Standard user:** `guest` / `guest` (UID `1`, denied `FS_MODE_PRIVATE` files and admin actions).
+- **GUI vs CLI:** `make run` enters `desktop_run()`. QEMU `-fw_cfg name=opt/trios,string=cli` (used by the tests) enters `shell_run()`; type `desktop` to launch the GUI.
 
 ---
 
 ## 5. Known Issues, Sharp Edges & Critical Rules
 
-1. **Ring-3 Stack Protector Rule:** Never remove `gnu::no_stack_protector` from `.user_text` stubs (`user_sys3`, `userdemo_program`, `userfault_program` in [kernel/shell/commands_tasks.cpp](kernel/shell/commands_tasks.cpp)), and never emit references to `__stack_chk_guard` in Ring-3 code — `.data` is `U=0` (`supervisor-only`), so Ring-3 reading `__stack_chk_guard` triggers `#PF` immediately.
-2. **ACL Hex Constants vs C Octal:** In `TRFS v2` (`ramfs.cpp`), owner R/W bits live in the high nibble (`0x40`/`0x20`) and other R/W bits in the low nibble (`0x04`/`0x02`). Always pass `FS_MODE_DEFAULT` (`0x64`), `FS_MODE_PUBLIC` (`0x66`), or `FS_MODE_PRIVATE` (`0x60`) — **never** C octal literals (`060` = `0x30`, `064` = `0x34`).
-3. **448 KB Kernel Cap (`MAX_KERNEL_BYTES = 458752`):** Currently `258,664` bytes. If adding heavy assets, AI speech buffers, or TLS code, either keep them out-of-kernel (Host Bridge / `.elf` apps on `TRFS v2` disk) or upgrade `stage2.asm` to read chunks directly above `1 MB`.
-4. **No TLS / HTTPS (`SEC-14`):** `net_http_get()` in `kernel/net/net.cpp` only implements plaintext HTTP/1.x over TCP. `https://` URLs return `HttpStatus::TlsUnsupported`.
-5. **No 64-bit Division/Modulo (`/` or `%`) or SSE/FPU in C++ Kernel Code:** `Makefile` uses `-mgeneral-regs-only` without linking `libgcc`; use 32-bit math, bitshifts, or `asmlib`.
-6. **PS/2 Numpad & Non-US Keyboards:** `keyboard.cpp` handles Set 1 US QWERTY; extended numpad digits are ignored.
-9. **Ephemeral TCP ports:** `net_http_get` uses a rolling local port; reusing a port within one tick made SLIRP drop the second SYN (Alex ack bug).
-10. **Integrity manifest:** `make` stamps LBA 1000 via `tools/manifest.py` using `llvm-nm` for `__data_start`; editing `stage2.bin`/`kernel.bin` after the build makes `integrity` report MISMATCH (by design).
-7. **Dual-Screen Buffer / Frame Timing:** Any code waiting on `"desktop: fb ready"` via serial relies on `desktop_run()` calling `render_all(); fb_present();` **before** writing `"desktop: fb ready\n"` so QMP `screendump` never captures a half-blitted frame.
-8. **Git Policy (`CLAUDE.md`):** Never force-push and never add AI attribution trailers (`Co-Authored-By`, etc.) to commits.
+1. **Ring-3 stack protector:** never remove `[[gnu::no_stack_protector]]` from `.user_text` functions (`commands_tasks.cpp`). Ring 3 reading `__stack_chk_guard` (supervisor-only `.data`) page-faults at once.
+2. **ACL hex constants:** use `FS_MODE_DEFAULT` (`0x64`), `FS_MODE_PUBLIC` (`0x66`), `FS_MODE_PRIVATE` (`0x60`). Never C octal (`060` = `0x30`).
+3. **Kernel cap (`MAX_KERNEL_BYTES = 458752`):** currently `337,368`. Keep heavy work out of the kernel (host bridge or `.elf` apps), or teach `stage2.asm` to load above 1 MB.
+4. **No TLS in the kernel:** `net_http_get()` is plaintext HTTP/1.x. HTTPS pages go through the bridge `/web` gateway, which only fetches public addresses, connects to the exact IP it checked, and rechecks each redirect (max 5).
+5. **No 64-bit `/` or `%`, no FPU/SSE, no standard library** (including `std::initializer_list`: `for (x : {a, b})` does not compile; use arrays).
+6. **Keyboard:** US Set 1 only; numpad digits ignored.
+7. **`"desktop: fb ready"`** must be printed only after the first `render_all(); fb_present();` so QMP screenshots never catch a half frame.
+8. **Cursor fast path:** `move_cursor_only()` saves/restores the 10x15 patch under the cursor; if `gfx_draw_cursor` changes size, update `CUR_W`/`CUR_H` in `desktop.cpp`.
+9. **Rendering under QEMU TCG:** a full frame is ~450M cycles, almost all of it the 3 MB present. Dirty-region present was measured and dropped: reading the RAM buffer back costs as much as copying it.
+10. **Ephemeral TCP ports:** `net_http_get` uses a rolling local port (SLIRP drops a reused port within one tick).
+11. **Integrity manifest:** `make` stamps LBA 1000 via `tools/manifest.py`; editing `stage2.bin`/`kernel.bin` afterwards makes `integrity` report MISMATCH (by design).
+12. **Alex voice on slow internet:** speech-to-text uploads the recorded clip. On a bad link (packet loss, ~2-15 KB/s upload) Groq and Gemini time out and "Hey Alex" seems dead; the bridge log shows `speech-to-text failed: TimeoutError`. Audio is now 8 kHz with a size-scaled timeout, but a broken connection still needs fixing; typed requests keep working.
+13. **Alex guardrails:** new guest ops must be allowlisted in both `alex_bridge.py` (plan validation) and `assistant.cpp` (`run_action`), with argument checks on both sides, audit for state changes, and refusal while locked. Screen vision must stay refused before sign-in (the login screen shows demo passwords). API keys never enter the kernel, disk image, tests or git.
+14. **UI:** only `design.md`, `gfx_theme()` and `kernel/gui/ui.h`. No ad-hoc colors or widgets.
+15. **Git policy:** small commits, one per feature; never force-push; no AI attribution trailers; `main` only moves to a CI-passed commit.
 
 ---
 
 ## 6. Pending Work & Next Recommended Tasks
-1. **Alex is built** (see [ai_assistant.md](ai_assistant.md), keys: [ALEX_KEYS_SETUP.txt](ALEX_KEYS_SETUP.txt)). Run `python tools/alex_bridge.py` beside `make run`. Next: the PLANNED rows in [plan.md](plan.md) §6b.
-2. **Optional TLS 1.2/1.3 Milestone:** Integrate BearSSL/mbedTLS + `csprng_bytes()` + X.509 root bundle for real HTTPS inside Browser (or offload HTTPS via QEMU Host Bridge).
-3. **Additional QMP GUI Click Tests:** Extend `tests/run_tests.py` to click through `My PC` file creation/navigation, `Settings` Dark/Light & Accent switches, and `Browser` HTTP fetches against a local Python `http.server` in test teardown.
-4. **Per-Process ELF32 Heap / IPC Syscalls:** Add `SYS_SBRK` / `SYS_WAITPID` if deploying standalone multi-page Ring-3 GUI applications.
+1. **Planned kernel items** in [ROADMAP.md](ROADMAP.md) "Next": IPC message queues + `SYS_SBRK`, software watchdog, crash dump to disk, real-time FIM hooks, hash-chained audit log, recent files + search index, night light.
+2. **TLS inside TriOS (optional):** BearSSL/mbedTLS + `csprng_bytes()` + X.509 roots, if the Browser must not depend on the host gateway.
+3. **More GUI tests:** click-through tests for This PC file operations, Settings theme switches, and Browser fetches against a local `http.server`.
+4. **Alex:** an automated `grep`-as-guest ACL test (verified by hand so far); richer per-app actions only with the guardrails in §5.13.
+5. **Docs:** keep [docs/current-state.md](docs/current-state.md), [TESTING.md](TESTING.md), [ai_assistant.md](ai_assistant.md) and [viva-prep/](viva-prep/) in step with every feature change.
