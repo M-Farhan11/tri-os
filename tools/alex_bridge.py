@@ -671,42 +671,77 @@ def find_wake(text):
 
 
 # --------------------------------------------------------------------------- browser TLS gateway
-def _is_public_host(host):
+def _public_ip(host):
+    """One address for host, or None unless every address it resolves to is public."""
     if not host:
-        return False
+        return None
     try:
-        infos = socket.getaddrinfo(host, None)
+        infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
     except OSError:
-        return False
-    for _, _, _, _, sockaddr in infos:
-        ip = ipaddress.ip_address(sockaddr[0].split("%")[0])
-        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved:
-            return False
-    return True
+        return None
+    ips = [ipaddress.ip_address(info[4][0].split("%")[0]) for info in infos]
+    if not ips or any(not ip.is_global or ip.is_multicast for ip in ips):
+        return None
+    return str(ips[0])
 
 
-def fetch_web_page(raw_url):
+def _is_public_host(host):
+    return _public_ip(host) is not None
+
+
+class _PinnedHTTP(http.client.HTTPConnection):
+    """Connects to the address that was checked, so DNS can not change between check and fetch."""
+
+    def __init__(self, host, ip, **kw):
+        super().__init__(host, **kw)
+        self.ip = ip
+
+    def connect(self):
+        self.sock = socket.create_connection((self.ip, self.port), self.timeout)
+
+
+class _PinnedHTTPS(http.client.HTTPSConnection):
+    def __init__(self, host, ip, **kw):
+        super().__init__(host, **kw)
+        self.ip = ip
+
+    def connect(self):
+        sock = socket.create_connection((self.ip, self.port), self.timeout)
+        self.sock = self._context.wrap_socket(sock, server_hostname=self.host)  # certificate still checked for host
+
+
+def fetch_web_page(raw_url, max_redirects=5):
     """Fetch http/https web page for TriOS Browser over host TLS, returning plain readable text."""
-    parsed = urllib.parse.urlparse(raw_url)
-    if parsed.scheme not in ("http", "https") or not parsed.hostname:
-        return "STATUS=Bad URL (http/https only)\nBODY:\nInvalid URL."
-    if not _is_public_host(parsed.hostname):
-        return "STATUS=Blocked private host\nBODY:\nBlocked non-public IP/hostname."
-    req = urllib.request.Request(
-        raw_url,
-        headers={
-            "User-Agent": "Mozilla/5.0 (TriOS/3.0)",
-            "Accept": "text/html,text/plain,*/*",
-            "Accept-Encoding": "identity",
-        },
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
-            final_url = resp.geturl()
+    url = raw_url
+    for _ in range(max_redirects + 1):
+        parsed = urllib.parse.urlparse(url)
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            return "STATUS=Bad URL (http/https only)\nBODY:\nInvalid URL."
+        ip = _public_ip(parsed.hostname)  # checked again for every redirect hop
+        if not ip:
+            return "STATUS=Blocked private host\nBODY:\nBlocked non-public IP/hostname."
+        cls = _PinnedHTTPS if parsed.scheme == "https" else _PinnedHTTP
+        conn = cls(parsed.hostname, ip, port=parsed.port, timeout=TIMEOUT)
+        path = (parsed.path or "/") + (f"?{parsed.query}" if parsed.query else "")
+        try:
+            conn.request("GET", path, headers={"User-Agent": "Mozilla/5.0 (TriOS/3.0)",
+                                               "Accept": "text/html,text/plain,*/*", "Accept-Encoding": "identity"})
+            resp = conn.getresponse()
+            location = resp.getheader("Location")
+            if resp.status in (301, 302, 303, 307, 308) and location:
+                conn.close()
+                url = urllib.parse.urljoin(url, location)
+                continue
+            final_url = url
             status = f"{resp.status} {resp.reason or 'OK'}"
             raw_bytes = resp.read(160 * 1024)
-    except Exception as e:
-        return f"STATUS={short_error(e)}\nBODY:\nUnable to load {raw_url}\nReason: {short_error(e)}"
+        except Exception as e:
+            return f"STATUS={short_error(e)}\nBODY:\nUnable to load {raw_url}\nReason: {short_error(e)}"
+        finally:
+            conn.close()
+        break
+    else:
+        return "STATUS=Too many redirects\nBODY:\nThe page redirected too many times."
 
     raw = raw_bytes.decode("utf-8", errors="replace")
     m_title = re.search(r"(?is)<title[^>]*>(.*?)</title>", raw)

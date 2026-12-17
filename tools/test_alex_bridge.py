@@ -395,6 +395,37 @@ class WebGatewayTests(unittest.TestCase):
         self.assertFalse(ab._is_public_host("10.0.2.2"))
         self.assertTrue(ab._is_public_host("93.184.216.34"))
 
+    def test_redirects_are_rechecked_and_the_checked_address_is_used(self):
+        import http.server
+        from unittest import mock
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                if self.path == "/away":  # a public page that bounces to the host's own network
+                    self.send_response(302)
+                    self.send_header("Location", "http://router.test/admin")
+                    self.end_headers()
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html")
+                self.end_headers()
+                self.wfile.write(b"<title>Pinned</title><p>hello</p>")
+
+            def log_message(self, *a):
+                pass
+
+        srv = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        port = srv.server_address[1]
+        # public.test does not exist in DNS: the fetch only works by connecting to the checked address.
+        fake = {"public.test": "127.0.0.1"}.get
+        try:
+            with mock.patch.object(ab, "_public_ip", fake):
+                self.assertIn("TITLE=Pinned", ab.fetch_web_page(f"http://public.test:{port}/"))
+                self.assertIn("Blocked", ab.fetch_web_page(f"http://public.test:{port}/away"))
+        finally:
+            srv.shutdown()
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
