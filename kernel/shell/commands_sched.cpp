@@ -8,10 +8,15 @@
 namespace {
 // --- Simulation (no printing) ----------------------------------------------------
 constexpr int MAX_PROCS = 8;
+constexpr int MAX_ARRIVAL = 99;
+constexpr int MAX_BURST = 99;
+constexpr int MAX_PRIORITY = 9;
+constexpr int MAX_QUANTUM = 20;
+constexpr int DEFAULT_QUANTUM = 2;
 constexpr int IDLE = -1;
-// Non-preemptive: each process runs once, with at most one idle gap before it.
-// Preemptive algorithms will need more room.
-constexpr int MAX_SLICES = 2 * MAX_PROCS;
+// Worst case is Round Robin with q=1: one slice per time unit of work (8 x 99),
+// plus at most one idle gap before each process arrives.
+constexpr int MAX_SLICES = MAX_PROCS * MAX_BURST + MAX_PROCS;  // 800
 
 struct Proc {
     int arrival, burst, priority;
@@ -23,14 +28,29 @@ struct Slice {
 };
 
 struct Schedule {
-    const char* name;
+    char title[48];  // heading above the chart
+    char label[24];  // short name for the summary
     Slice slices[MAX_SLICES];
     int count;
     int completion[MAX_PROCS];
 };
 
+// Joins a slice to the previous one if the same process simply kept running.
 void add_slice(Schedule& s, int proc, int start, int end) {
+    if (s.count > 0) {
+        Slice& last = s.slices[s.count - 1];
+        if (last.proc == proc && last.end == start) {
+            last.end = end;
+            return;
+        }
+    }
     if (s.count < MAX_SLICES) s.slices[s.count++] = {proc, start, end};
+}
+
+void start_schedule(Schedule& s, const char* title, const char* label) {
+    s = {};
+    shell_copy(s.title, sizeof(s.title), title);
+    shell_copy(s.label, sizeof(s.label), label);
 }
 
 // True if process a should run before b (both have arrived).
@@ -44,6 +64,11 @@ bool fcfs_before(const Proc* p, int a, int b) {
 bool sjf_before(const Proc* p, int a, int b) {
     if (p[a].burst != p[b].burst) return p[a].burst < p[b].burst;
     return fcfs_before(p, a, b);  // ties: earlier arrival, then lower number
+}
+
+bool priority_before(const Proc* p, int a, int b) {
+    if (p[a].priority != p[b].priority) return p[a].priority < p[b].priority;  // 1 is the highest
+    return fcfs_before(p, a, b);
 }
 
 // Whenever the CPU is free, run the best arrived process to the end.
@@ -73,15 +98,91 @@ void simulate_nonpreemptive(const Proc* p, int n, Before before, Schedule& s) {
 }
 
 void simulate_fcfs(const Proc* p, int n, Schedule& s) {
-    s = {};
-    s.name = "FCFS (First Come, First Served)";
+    start_schedule(s, "FCFS (First Come, First Served)", "FCFS");
     simulate_nonpreemptive(p, n, fcfs_before, s);
 }
 
 void simulate_sjf(const Proc* p, int n, Schedule& s) {
-    s = {};
-    s.name = "SJF (Shortest Job First, non-preemptive)";
+    start_schedule(s, "SJF (Shortest Job First, non-preemptive)", "SJF");
     simulate_nonpreemptive(p, n, sjf_before, s);
+}
+
+void simulate_priority(const Proc* p, int n, Schedule& s) {
+    start_schedule(s, "Priority (non-preemptive, 1 = highest)", "Priority");
+    simulate_nonpreemptive(p, n, priority_before, s);
+}
+
+// Round Robin. Queue rule: processes that arrive while a slice runs (up to and
+// including its end) join the ready queue BEFORE the process it preempted.
+void simulate_rr(const Proc* p, int n, int quantum, Schedule& s) {
+    char title[24] = "Round Robin (q=";  // + "N)"
+    int len = static_cast<int>(strlen(title));
+    if (quantum >= 10) title[len++] = static_cast<char>('0' + quantum / 10);
+    title[len++] = static_cast<char>('0' + quantum % 10);
+    title[len++] = ')';
+    title[len] = '\0';
+    start_schedule(s, title, title);
+
+    int remaining[MAX_PROCS];
+    bool admitted[MAX_PROCS] = {};
+    int queue[MAX_PROCS];  // ring; each process is in it at most once
+    int head = 0, size = 0;
+    auto push = [&](int i) { queue[(head + size++) % MAX_PROCS] = i; };
+    // Adds every process that has arrived by `time`, earliest first.
+    auto admit = [&](int time) {
+        for (;;) {
+            int pick = -1;
+            for (int i = 0; i < n; i++) {
+                if (!admitted[i] && p[i].arrival <= time && (pick < 0 || fcfs_before(p, i, pick))) pick = i;
+            }
+            if (pick < 0) return;
+            admitted[pick] = true;
+            push(pick);
+        }
+    };
+
+    for (int i = 0; i < n; i++) remaining[i] = p[i].burst;
+    int time = 0;
+    admit(time);
+    for (int finished = 0; finished < n;) {
+        if (size == 0) {  // nothing ready: idle until the next arrival
+            int next = -1;
+            for (int i = 0; i < n; i++) {
+                if (!admitted[i] && (next < 0 || p[i].arrival < next)) next = p[i].arrival;
+            }
+            add_slice(s, IDLE, time, next);
+            time = next;
+            admit(time);
+            continue;
+        }
+        int i = queue[head];
+        head = (head + 1) % MAX_PROCS;
+        size--;
+        int run = remaining[i] < quantum ? remaining[i] : quantum;
+        add_slice(s, i, time, time + run);
+        time += run;
+        remaining[i] -= run;
+        admit(time);  // newcomers first...
+        if (remaining[i] > 0) {
+            push(i);  // ...then the preempted process
+        } else {
+            s.completion[i] = time;
+            finished++;
+        }
+    }
+}
+
+// sum / n in hundredths, rounded, in integer math: 45 / 4 -> 1125 ("11.25").
+int hundredths(int sum, int n) { return (sum * 100 + n / 2) / n; }
+
+void averages(const Proc* p, int n, const Schedule& s, int& waiting, int& turnaround) {
+    int total_waiting = 0, total_turnaround = 0;
+    for (int i = 0; i < n; i++) {
+        total_turnaround += s.completion[i] - p[i].arrival;
+        total_waiting += s.completion[i] - p[i].arrival - p[i].burst;
+    }
+    waiting = hundredths(total_waiting, n);
+    turnaround = hundredths(total_turnaround, n);
 }
 
 // --- Printing ----------------------------------------------------------------------
@@ -147,31 +248,67 @@ void print_gantt(const Schedule& s) {
     }
 }
 
-// value / n with two decimals, rounded, in integer math: 45 / 4 -> "11.25".
-void print_average(const char* label, int sum, int n) {
-    int hundredths = (sum * 100 + n / 2) / n;
-    kprintf("%s%d.%02d", label, hundredths / 100, hundredths % 100);
+// 1125 -> "11.25"
+void format_hundredths(char* out, int value) {
+    int p = 0;
+    char digits[12];
+    int n = 0;
+    int whole = value / 100;
+    do digits[n++] = static_cast<char>('0' + whole % 10); while ((whole /= 10) > 0);
+    while (n > 0) out[p++] = digits[--n];
+    out[p++] = '.';
+    out[p++] = static_cast<char>('0' + value / 10 % 10);
+    out[p++] = static_cast<char>('0' + value % 10);
+    out[p] = '\0';
 }
 
 void print_schedule(const Proc* p, int n, const Schedule& s) {
-    kprintf("\n%s\n", s.name);
+    kprintf("\n%s\n", s.title);
     print_gantt(s);
     kprintf("Process  Completion  Turnaround  Waiting\n");
-    int total_turnaround = 0, total_waiting = 0;
     for (int i = 0; i < n; i++) {
         int turnaround = s.completion[i] - p[i].arrival;
-        int waiting = turnaround - p[i].burst;
-        total_turnaround += turnaround;
-        total_waiting += waiting;
-        kprintf("P%-7d %-11d %-11d %d\n", i + 1, s.completion[i], turnaround, waiting);
+        kprintf("P%-7d %-11d %-11d %d\n", i + 1, s.completion[i], turnaround, turnaround - p[i].burst);
     }
-    print_average("Average waiting: ", total_waiting, n);
-    print_average("   Average turnaround: ", total_turnaround, n);
-    kprintf("\n");
+    int waiting, turnaround;
+    averages(p, n, s, waiting, turnaround);
+    char w[16], t[16];
+    format_hundredths(w, waiting);
+    format_hundredths(t, turnaround);
+    kprintf("Average waiting: %s   Average turnaround: %s\n", w, t);
+}
+
+struct Result {
+    char label[24];
+    int waiting, turnaround;  // hundredths
+};
+
+void print_summary(const Result* r, int count) {
+    kprintf("\nAlgorithm           Avg waiting  Avg turnaround\n");
+    int best = r[0].waiting;
+    for (int i = 0; i < count; i++) {
+        char w[16], t[16];
+        format_hundredths(w, r[i].waiting);
+        format_hundredths(t, r[i].turnaround);
+        kprintf("%-19s %-12s %s\n", r[i].label, w, t);
+        if (r[i].waiting < best) best = r[i].waiting;
+    }
+    // Same n for every algorithm, so equal hundredths means an exact tie.
+    kprintf("Best average waiting time:");
+    const char* sep = " ";
+    for (int i = 0; i < count; i++) {
+        if (r[i].waiting != best) continue;
+        kprintf("%s%s", sep, r[i].label);
+        sep = ", ";
+    }
+    char b[16];
+    format_hundredths(b, best);
+    kprintf(" (%s)\n", b);
 }
 
 // --- Command -----------------------------------------------------------------------
 const Proc DEMO[] = {{0, 5, 2}, {1, 3, 1}, {2, 8, 3}, {3, 6, 2}};
+Schedule schedule;  // too big for the shell stack (about 10 KB)
 
 bool in_range(const char* text, int low, int high, int& value) {
     uint32_t v;
@@ -195,38 +332,60 @@ bool parse_proc(const char* text, Proc& proc) {
         }
     }
     part[k][len] = '\0';
-    return k == 2 && in_range(part[0], 0, 99, proc.arrival) && in_range(part[1], 1, 99, proc.burst) &&
-           in_range(part[2], 1, 9, proc.priority);
+    return k == 2 && in_range(part[0], 0, MAX_ARRIVAL, proc.arrival) &&
+           in_range(part[1], 1, MAX_BURST, proc.burst) && in_range(part[2], 1, MAX_PRIORITY, proc.priority);
+}
+
+// Reads the arguments: "demo" or 1-8 processes, plus an optional q=N anywhere.
+bool parse_args(const Args& args, Proc* procs, int& n, int& quantum) {
+    n = 0;
+    quantum = 0;
+    bool demo = false;
+    for (int a = 1; a < args.count; a++) {
+        const char* arg = args.values[a];
+        if (arg[0] == 'q' && arg[1] == '=') {
+            if (quantum || !in_range(arg + 2, 1, MAX_QUANTUM, quantum)) return false;
+        } else if (strcmp(arg, "demo") == 0) {
+            demo = true;
+        } else if (n == MAX_PROCS || !parse_proc(arg, procs[n++])) {
+            return false;
+        }
+    }
+    if (!quantum) quantum = DEFAULT_QUANTUM;
+    if (demo) {
+        if (n > 0) return false;
+        n = sizeof(DEMO) / sizeof(DEMO[0]);
+        for (int i = 0; i < n; i++) procs[i] = DEMO[i];
+    }
+    return n > 0;
 }
 
 void cmd_sched(const Args& args) {
     Proc procs[MAX_PROCS];
-    int n = 0;
-    if (args.count == 2 && strcmp(args.values[1], "demo") == 0) {
-        n = sizeof(DEMO) / sizeof(DEMO[0]);
-        for (int i = 0; i < n; i++) procs[i] = DEMO[i];
-    } else {
-        n = args.count - 1;
-        bool ok = n >= 1 && n <= MAX_PROCS;
-        for (int i = 0; ok && i < n; i++) ok = parse_proc(args.values[i + 1], procs[i]);
-        if (!ok) {
-            kprintf("Usage: sched demo | sched <arrival:burst:priority> ... "
-                    "(1-8 processes; arrival 0-99, burst 1-99, priority 1-9)\n");
-            return;
-        }
+    int n, quantum;
+    if (!parse_args(args, procs, n, quantum)) {
+        kprintf("Usage: sched demo [q=N] | sched <arrival:burst:priority> ... [q=N] "
+                "(1-8 processes; arrival 0-99, burst 1-99, priority 1-9, quantum 1-20)\n");
+        return;
     }
 
     print_table(procs, n);
-    Schedule s;
-    simulate_fcfs(procs, n, s);
-    print_schedule(procs, n, s);
-    simulate_sjf(procs, n, s);
-    print_schedule(procs, n, s);
+    Result results[4];
+    for (int k = 0; k < 4; k++) {
+        if (k == 0) simulate_fcfs(procs, n, schedule);
+        else if (k == 1) simulate_sjf(procs, n, schedule);
+        else if (k == 2) simulate_rr(procs, n, quantum, schedule);
+        else simulate_priority(procs, n, schedule);
+        print_schedule(procs, n, schedule);
+        shell_copy(results[k].label, sizeof(results[k].label), schedule.label);
+        averages(procs, n, schedule, results[k].waiting, results[k].turnaround);
+    }
+    print_summary(results, 4);
 }
 
 const Command commands[] = {
-    {"sched", "sched demo | sched <arrival:burst:priority> ...",
-     "Simulate CPU scheduling (FCFS, SJF) with a Gantt chart", 1, cmd_sched},
+    {"sched", "sched demo [q=N] | sched <arrival:burst:priority> ... [q=N]",
+     "Simulate CPU scheduling (FCFS, SJF, Round Robin, Priority) with Gantt charts", 1, cmd_sched},
 };
 }  // namespace
 

@@ -548,6 +548,29 @@ def test_sched_fcfs_sjf(vm):
         check(vm.run(bad), "Usage: sched demo")
 
 
+def test_sched_rr_priority(vm):
+    vm.ready()
+    out = vm.run("sched demo")
+    rr, prio, summary = out.split("\nRound Robin")[1], out.split("\nPriority")[1], out.split("\nAlgorithm")[1]
+    # q=2, newcomers join the queue before the preempted process.
+    check(rr, " (q=2)\n| P1 | P2 | P3 | P1 | P4 | P2 | P3 | P1 | P4 | P3 | P4 | P3 |\n"
+              "0    2    4    6    8    10   11   13   14   16   18   20   22\n",
+          "Average waiting: 9.75   Average turnaround: 15.25")
+    # At t=5 P2 (priority 1) wins, at t=8 P4 (2) beats P3 (3).
+    check(prio, "| P1    | P2  | P4     | P3       |\n", "Average waiting: 5.25   Average turnaround: 10.75")
+    check(summary, "FCFS                5.75         11.25\n", "SJF                 5.25         10.75\n",
+          "Round Robin (q=2)   9.75         15.25\n", "Priority            5.25         10.75\n",
+          "Best average waiting time: SJF, Priority (5.25)\n")
+    out = vm.run("sched q=3 demo")
+    check(out.split("\nRound Robin")[1], " (q=3)\n| P1  | P2  | P3  | P4  | P1 | P3  | P4  | P3 |\n",
+          "Average waiting: 8.50   Average turnaround: 14.00")
+    check(out, "Round Robin (q=3)   8.50         14.00\n", "Best average waiting time: SJF, Priority (5.25)\n")
+    # A process that runs again straight away is one cell, not three.
+    check(vm.run("sched 0:5:1").split("\nRound Robin")[1], "| P1    |\n0       5\n")
+    for bad in ("demo q=0", "demo q=21", "demo q=x", "demo q=", "demo q=2 q=3", "q=2", "demo 0:1:1"):
+        check(vm.run("sched " + bad), "Usage: sched demo [q=N]")
+
+
 def test_task_errors(vm):
     vm.ready()
     equal(vm.run("kill 0"), "The shell cannot be stopped\n")
