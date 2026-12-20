@@ -46,6 +46,7 @@ APP_TABS = {
                  "storage", "privacy", "security", "about"],
     "diag": ["overview", "processes", "hardware", "storage", "network", "kernel", "security", "report"],
     "security": ["overview", "integrity", "firewall", "events", "accounts", "roadmap"],
+    "taskmgr": ["processes", "sync"],
 }
 COPY_APPS = ["calc", "editor", "browser", "terminal", "mypc"]  # apps with a Ctrl+C source
 QUERIES = ["cpu", "mem", "disk", "net", "tasks", "uptime", "time", "windows", "security"]
@@ -58,7 +59,7 @@ Turn the user's request into a JSON object and nothing else:
 Allowed actions (use only these, in the order they should run):
 - {{"op": "open_app", "app": one of {APPS}}}
 - {{"op": "window", "do": one of {WINDOW_OPS}, "app": an app above or "this" for the focused window}}
-- {{"op": "app_tab", "app": "settings" | "diag" | "security", "tab": a tab name}}  opens the app on that tab.
+- {{"op": "app_tab", "app": "settings" | "diag" | "security" | "taskmgr", "tab": a tab name}}  opens the app on that tab.
   Tabs: {APP_TABS}
 - {{"op": "look", "question": "..."}}  ONLY when the user asks about what is on the screen ("what's on my
   screen", "read this error"): the bridge takes a screenshot and answers from it

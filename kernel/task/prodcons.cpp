@@ -53,6 +53,25 @@ void producer_killed(int id) { give_back(id, pc.empty, pc.full); }
 void consumer_killed(int id) { give_back(id, pc.full, pc.empty); }
 }  // namespace
 
+void prodcons_snapshot(ProdConsView& view) {
+    InterruptLock lock;
+    view.pc = prodcons;
+    const Semaphore* sems[3] = {&prodcons.empty, &prodcons.full, &prodcons.mutex};
+    for (int i = 0; i < 3; i++) view.n_waiting[i] = sem_waiters(*sems[i], view.waiting[i], MAX_TASKS);
+    view.n_role[0] = view.n_role[1] = 0;
+    for (int id = 0; id < MAX_TASKS; id++) {
+        const Task* task = task_slot(id);
+        view.state[id] = task ? task->state : TaskState::Free;
+        if (!task) continue;
+        if (task->entry == producer_program) view.role[0][view.n_role[0]++] = id;
+        else if (task->entry == consumer_program) view.role[1][view.n_role[1]++] = id;
+    }
+}
+
+bool prodcons_slot_used(const ProdCons& pc, int slot) {
+    return (slot - pc.out + PC_SLOTS) % PC_SLOTS < pc.count;  // slots out .. out+count-1 hold items
+}
+
 void producer_program() {
     setup();
     task_set_on_kill(producer_killed);

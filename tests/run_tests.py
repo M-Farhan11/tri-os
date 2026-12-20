@@ -820,6 +820,86 @@ class FakeAlexBridge:
         self.server.server_close()
 
 
+def ppm_pixels(path):
+    """(width, rgb bytes) of a binary PPM written by QMP screendump."""
+    with open(path, "rb") as f:
+        data = f.read()
+    parts = data.split(b"\n", 3)  # "P6", "W H", "255", pixels
+    return int(parts[1].split()[0]), parts[3]
+
+
+def pixel(screen, x, y):
+    width, rgb = screen
+    i = (y * width + x) * 3
+    return tuple(rgb[i:i + 3])
+
+
+# Task Manager is the first window after login: x=140, y=32, so its client area starts at (141, 61)
+# and is 598x360. The Sync tab content starts 32 px lower (TM_TOP); its buttons sit 32 px above the bottom.
+TM_X, TM_Y, TM_CH = 141, 61, 360
+TM_SYNC_TAB = (TM_X + 108 + 46, TM_Y + 6 + 12)
+TM_START = [(TM_X + 10 + 60, TM_Y + TM_CH - 20), (TM_X + 138 + 60, TM_Y + TM_CH - 20)]
+TM_STOP = [(TM_X + 266 + 56, TM_Y + TM_CH - 20), (TM_X + 386 + 56, TM_Y + TM_CH - 20)]
+
+
+def tm_slot(i):
+    """A point inside buffer slot i, clear of the item number."""
+    return TM_X + 12 + i * 76 + 6, TM_Y + 32 + 28 + 6
+
+
+def test_desktop_taskmgr_sync_tab(qemu, image):
+    bridge = FakeAlexBridge()
+    try:
+        with VM(qemu, image, gui=True, extra_args=["-netdev", "user,id=n0", "-device", "e1000,netdev=n0"]) as vm:
+            vm.wait_for("desktop: fb ready")
+            vm.type("trios\n")
+            vm.wait_for("desktop: login ok")
+            ppm = os.path.join(vm.dir.name, "tm.ppm")
+
+            def screen():
+                time.sleep(1.2)  # the desktop redraws at least once a second
+                vm.qmp("screendump", filename=ppm)
+                return ppm_pixels(ppm)
+
+            def tasks():
+                bridge.plans.append(f"ID={len(bridge.acks) + 100}\nACT=query:tasks\nSAY=x\n")
+                return bridge.wait_ack().get("res", "")
+
+            # Alex opens Task Manager on a named tab; the Sync tab is then picked with a real click.
+            bridge.plans.append("ID=1\nACT=app_tab:taskmgr,processes\nSAY=x\n")
+            ack = bridge.wait_ack()
+            assert ack.get("ok") == "1" and ack.get("res") == "Processes", ack
+            vm.move_and_click(*TM_SYNC_TAB)
+            before = screen()
+            surface = pixel(before, TM_X + 4, tm_slot(0)[1])
+            assert pixel(before, *tm_slot(0)) == surface, "an empty slot is only outlined"
+
+            vm.move_and_click(*TM_START[0])
+            time.sleep(2)  # 5 items at 5 per second: the buffer is full
+            check(tasks(), "producer (Blocked")
+            full = screen()
+            accent = pixel(full, TM_X + 12, TM_Y + TM_CH - 28)  # inside Start Producer (primary), left of its text
+            assert accent != surface, (accent, surface)
+            for i in range(5):
+                assert pixel(full, *tm_slot(i)) == accent, f"slot {i} should be filled"
+
+            vm.move_and_click(*TM_START[1])
+            time.sleep(1.5)
+            check(tasks(), "producer (", "consumer (")
+            # Stop runs task_kill, so both tasks leave and the on_kill cleanup gives back what they held.
+            vm.move_and_click(*TM_STOP[0])
+            vm.move_and_click(*TM_STOP[1])
+            time.sleep(0.5)
+            out = tasks()
+            assert "producer" not in out and "consumer" not in out, out
+            # Alex can switch tabs too.
+            bridge.plans.append("ID=2\nACT=app_tab:taskmgr,sync\nSAY=x\n")
+            ack = bridge.wait_ack()
+            assert ack.get("ok") == "1" and ack.get("res") == "Sync", ack
+    finally:
+        bridge.close()
+
+
 def test_alex_assistant_executes_and_respects_lock(qemu, image):
     bridge = FakeAlexBridge()
     try:
@@ -913,7 +993,7 @@ def main():
         try:
             if name in ("test_disk_persistence", "test_network_stack", "test_firewall_blocks_ping",
                         "test_desktop_gui_boot_and_login", "test_desktop_apps_and_recovery_security",
-                        "test_alex_assistant_executes_and_respects_lock"):
+                        "test_alex_assistant_executes_and_respects_lock", "test_desktop_taskmgr_sync_tab"):
                 function(args.qemu, args.image)
             else:
                 with VM(args.qemu, args.image) as vm:

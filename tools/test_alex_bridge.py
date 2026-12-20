@@ -201,6 +201,8 @@ class FastRouteTests(unittest.TestCase):
             "minimise the terminal": ["window:minimize,terminal"],
             "go to the firewall tab": ["app_tab:security,firewall"],
             "open the network tab in settings": ["app_tab:settings,network"],
+            "open the sync tab in task manager": ["app_tab:taskmgr,sync"],
+            "go to the sync tab": ["app_tab:taskmgr,sync"],
             "next desktop": ["desk:next"],
             "lock the screen": ["lock_screen"],
         }
@@ -212,12 +214,14 @@ class FastRouteTests(unittest.TestCase):
 
     def test_ambiguous_or_compound_goes_to_llm(self):
         for text in ("network tab", "go to the network tab", "open settings and turn on dark mode",
-                     "close everything", "what is open"):
+                     "close everything", "what is open", "go to the processes tab"):
             self.assertIsNone(ab.fast_route(text), text)
 
     def test_focus_disambiguates_tab(self):
         self.assertEqual(ab.fast_route("go to the network tab", "focus=diag/Overview;wins=diag*")[0],
                          ["app_tab:diag,network"])
+        self.assertEqual(ab.fast_route("go to the processes tab", "focus=taskmgr/Sync;wins=taskmgr*")[0],
+                         ["app_tab:taskmgr,processes"])
 
     def test_bridge_uses_fast_path(self):
         calls = []

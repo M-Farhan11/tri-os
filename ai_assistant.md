@@ -16,7 +16,7 @@
 | Guest client: polling, plan execution, acks, approval bar, audit, lock refusal | TESTED | `kernel/gui/assistant.cpp`, `test_alex_assistant_executes_and_respects_lock` |
 | UI: taskbar pill + status strip, Alex window, provider badge | VERIFIED | `desktop.cpp`, `assistant.cpp` |
 | Window control: close / minimize / maximize / restore / front / snap any app, switch desktops (`window`, `desk`) | TESTED | `desktop_window_op`, QEMU plans ID 4-5 |
-| App tabs: "open the network tab" in Settings, Security Center, Diagnostics (`app_tab`) | TESTED | `ui_tab_lookup`, QEMU plans ID 6-7 |
+| App tabs: "open the network tab" in Settings, Security Center, Diagnostics, Task Manager (`app_tab`) | TESTED | `ui_tab_lookup`, QEMU plans ID 6-7, `test_desktop_taskmgr_sync_tab` |
 | Live queries: cpu, mem, disk, net, tasks, uptime, time, windows, security (`query`) answered in a spoken sentence | TESTED | `diag_query`, `answer_from_data`, QEMU plans ID 8-9 |
 | Screen context on every poll (focused app/tab, windows, desktop, cpu, mem, locked) and a six-turn memory | TESTED | `screen_context`, `Bridge.history` |
 | Speed: exact commands answered instantly without the LLM, kept-alive HTTPS (2-6 s → 0.3-0.5 s per call), 100 ms polling while busy, early speech | TESTED | `fast_route`, `Pool`, `POLL_BUSY` |
