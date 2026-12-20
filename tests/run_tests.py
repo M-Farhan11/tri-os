@@ -548,6 +548,42 @@ def test_sched_fcfs_sjf(vm):
         check(vm.run(bad), "Usage: sched demo")
 
 
+def sched_row(name, waiting, turnaround):
+    """One line of the sched summary table."""
+    return f"{name:<26} {waiting:<12} {turnaround}\n"
+
+
+def test_sched_preemptive(vm):
+    vm.ready()
+    out = vm.run("sched demo")
+    assert max(len(line) for line in out.splitlines()) <= 80, out
+    srtf, prio = out.split("\nSRTF (")[1], out.split("\nPriority (preemptive, ")[1]
+    # P2 (3 left) preempts P1 (4 left) at t=1; at t=8 P4 (6) beats P3 (8).
+    check(srtf, "| P1 | P2  | P1   | P4     | P3       |\n0    1     4      8        14         22\n",
+          "Average waiting: 5.00   Average turnaround: 10.50")
+    # P2 (priority 1) preempts P1 (2) at t=1; at t=4 P1 beats P4 (both 2) by arriving first.
+    check(prio, "| P1 | P2  | P1   | P4     | P3       |\n", "Average waiting: 5.00   Average turnaround: 10.50")
+    summary = out.split("\nAlgorithm")[1]
+    check(summary, sched_row("FCFS", "5.75", "11.25"), sched_row("SJF", "5.25", "10.75"),
+          sched_row("SRTF", "5.00", "10.50"), sched_row("Round Robin (q=2)", "9.75", "15.25"),
+          sched_row("Priority (non-preemptive)", "5.25", "10.75"), sched_row("Priority (preemptive)", "5.00", "10.50"),
+          "Best average waiting time (5.00): SRTF, Priority (preemptive)\n")
+    # Mid-burst preemption: P2 arrives at t=2 shorter and higher priority, P1 is cut 2 units into 8.
+    out = vm.run("sched 0:8:3 2:2:1")
+    for title in ("\nSRTF (", "\nPriority (preemptive, "):
+        check(out.split(title)[1], "| P1 | P2 | P1     |\n0    2    4        10\n",
+              "Average waiting: 1.00   Average turnaround: 6.00")
+    check(out.split("\nSJF")[1], "| P1       | P2 |\n")  # the non-preemptive version waits
+    # Shorter but lower priority: only SRTF preempts.
+    out = vm.run("sched 0:8:1 2:2:3")
+    check(out.split("\nSRTF (")[1], "| P1 | P2 | P1     |\n")
+    check(out.split("\nPriority (preemptive, ")[1], "| P1       | P2 |\n")
+    # An equal newcomer does not preempt: at t=1 both have 3 left and the same priority.
+    out = vm.run("sched 0:4:1 1:3:1")
+    for title in ("\nSRTF (", "\nPriority (preemptive, "):
+        check(out.split(title)[1], "| P1   | P2  |\n0      4     7\n")
+
+
 def test_sched_rr_priority(vm):
     vm.ready()
     out = vm.run("sched demo")
@@ -558,13 +594,12 @@ def test_sched_rr_priority(vm):
           "Average waiting: 9.75   Average turnaround: 15.25")
     # At t=5 P2 (priority 1) wins, at t=8 P4 (2) beats P3 (3).
     check(prio, "| P1    | P2  | P4     | P3       |\n", "Average waiting: 5.25   Average turnaround: 10.75")
-    check(summary, "FCFS                5.75         11.25\n", "SJF                 5.25         10.75\n",
-          "Round Robin (q=2)   9.75         15.25\n", "Priority            5.25         10.75\n",
-          "Best average waiting time: SJF, Priority (5.25)\n")
+    check(summary, sched_row("FCFS", "5.75", "11.25"), sched_row("SJF", "5.25", "10.75"),
+          sched_row("Round Robin (q=2)", "9.75", "15.25"), sched_row("Priority (non-preemptive)", "5.25", "10.75"))
     out = vm.run("sched q=3 demo")
     check(out.split("\nRound Robin")[1], " (q=3)\n| P1  | P2  | P3  | P4  | P1 | P3  | P4  | P3 |\n",
           "Average waiting: 8.50   Average turnaround: 14.00")
-    check(out, "Round Robin (q=3)   8.50         14.00\n", "Best average waiting time: SJF, Priority (5.25)\n")
+    check(out, sched_row("Round Robin (q=3)", "8.50", "14.00"))
     # A process that runs again straight away is one cell, not three.
     check(vm.run("sched 0:5:1").split("\nRound Robin")[1], "| P1    |\n0       5\n")
     for bad in ("demo q=0", "demo q=21", "demo q=x", "demo q=", "demo q=2 q=3", "q=2", "demo 0:1:1"):

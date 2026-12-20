@@ -28,8 +28,8 @@ struct Slice {
 };
 
 struct Schedule {
-    char title[48];  // heading above the chart
-    char label[24];  // short name for the summary
+    char title[64];  // heading above the chart
+    char label[32];  // short name for the summary
     Slice slices[MAX_SLICES];
     int count;
     int completion[MAX_PROCS];
@@ -108,8 +108,62 @@ void simulate_sjf(const Proc* p, int n, Schedule& s) {
 }
 
 void simulate_priority(const Proc* p, int n, Schedule& s) {
-    start_schedule(s, "Priority (non-preemptive, 1 = highest)", "Priority");
+    start_schedule(s, "Priority (non-preemptive, 1 = highest)", "Priority (non-preemptive)");
     simulate_nonpreemptive(p, n, priority_before, s);
+}
+
+// What a preemptive algorithm minimises: remaining time (SRTF) or priority number.
+using Key = int (*)(const Proc* p, const int* remaining, int i);
+
+int remaining_key(const Proc*, const int* remaining, int i) { return remaining[i]; }
+int priority_key(const Proc* p, const int*, int i) { return p[i].priority; }
+
+// Steps one time unit at a time. The best ready process (lowest key, then
+// earlier arrival, then lower number) takes over from the running one only
+// if its key is strictly lower, so an equal newcomer never preempts.
+void simulate_preemptive(const Proc* p, int n, Key key, Schedule& s) {
+    int remaining[MAX_PROCS];
+    for (int i = 0; i < n; i++) remaining[i] = p[i].burst;
+    int time = 0, running = -1;
+    for (int finished = 0; finished < n;) {
+        int best = -1;
+        for (int i = 0; i < n; i++) {
+            if (remaining[i] == 0 || p[i].arrival > time) continue;
+            if (best < 0) {
+                best = i;
+                continue;
+            }
+            int ki = key(p, remaining, i), kb = key(p, remaining, best);
+            if (ki < kb || (ki == kb && fcfs_before(p, i, best))) best = i;
+        }
+        if (best < 0) {  // nothing has arrived: idle until the next arrival
+            int next = -1;
+            for (int i = 0; i < n; i++) {
+                if (remaining[i] > 0 && (next < 0 || p[i].arrival < next)) next = p[i].arrival;
+            }
+            add_slice(s, IDLE, time, next);
+            time = next;
+            continue;
+        }
+        if (running < 0 || key(p, remaining, best) < key(p, remaining, running)) running = best;
+        add_slice(s, running, time, time + 1);  // merged with the previous unit if it is the same process
+        time++;
+        if (--remaining[running] == 0) {
+            s.completion[running] = time;
+            finished++;
+            running = -1;
+        }
+    }
+}
+
+void simulate_srtf(const Proc* p, int n, Schedule& s) {
+    start_schedule(s, "SRTF (Shortest Remaining Time First, preemptive)", "SRTF");
+    simulate_preemptive(p, n, remaining_key, s);
+}
+
+void simulate_priority_preemptive(const Proc* p, int n, Schedule& s) {
+    start_schedule(s, "Priority (preemptive, 1 = highest)", "Priority (preemptive)");
+    simulate_preemptive(p, n, priority_key, s);
 }
 
 // Round Robin. Queue rule: processes that arrive while a slice runs (up to and
@@ -279,31 +333,39 @@ void print_schedule(const Proc* p, int n, const Schedule& s) {
 }
 
 struct Result {
-    char label[24];
+    char label[32];
     int waiting, turnaround;  // hundredths
 };
 
 void print_summary(const Result* r, int count) {
-    kprintf("\nAlgorithm           Avg waiting  Avg turnaround\n");
+    kprintf("\n%-26s %-12s %s\n", "Algorithm", "Avg waiting", "Avg turnaround");
     int best = r[0].waiting;
     for (int i = 0; i < count; i++) {
         char w[16], t[16];
         format_hundredths(w, r[i].waiting);
         format_hundredths(t, r[i].turnaround);
-        kprintf("%-19s %-12s %s\n", r[i].label, w, t);
+        kprintf("%-26s %-12s %s\n", r[i].label, w, t);
         if (r[i].waiting < best) best = r[i].waiting;
     }
     // Same n for every algorithm, so equal hundredths means an exact tie.
-    kprintf("Best average waiting time:");
-    const char* sep = " ";
-    for (int i = 0; i < count; i++) {
-        if (r[i].waiting != best) continue;
-        kprintf("%s%s", sep, r[i].label);
-        sep = ", ";
-    }
     char b[16];
     format_hundredths(b, best);
-    kprintf(" (%s)\n", b);
+    kprintf("Best average waiting time (%s):", b);
+    int col = 29 + static_cast<int>(strlen(b));
+    bool first = true;
+    for (int i = 0; i < count; i++) {
+        if (r[i].waiting != best) continue;
+        int len = static_cast<int>(strlen(r[i].label));
+        if (!first) kprintf(",");
+        if (col + 2 + len > CHART_COLS) {  // many ties: continue on an indented line
+            kprintf("\n   ");
+            col = 3;
+        }
+        kprintf(" %s", r[i].label);
+        col += 2 + len;
+        first = false;
+    }
+    kprintf("\n");
 }
 
 // --- Command -----------------------------------------------------------------------
@@ -370,22 +432,27 @@ void cmd_sched(const Args& args) {
     }
 
     print_table(procs, n);
-    Result results[4];
-    for (int k = 0; k < 4; k++) {
-        if (k == 0) simulate_fcfs(procs, n, schedule);
-        else if (k == 1) simulate_sjf(procs, n, schedule);
-        else if (k == 2) simulate_rr(procs, n, quantum, schedule);
-        else simulate_priority(procs, n, schedule);
+    constexpr int ALGORITHMS = 6;
+    Result results[ALGORITHMS];
+    for (int k = 0; k < ALGORITHMS; k++) {
+        switch (k) {
+            case 0: simulate_fcfs(procs, n, schedule); break;
+            case 1: simulate_sjf(procs, n, schedule); break;
+            case 2: simulate_srtf(procs, n, schedule); break;
+            case 3: simulate_rr(procs, n, quantum, schedule); break;
+            case 4: simulate_priority(procs, n, schedule); break;
+            default: simulate_priority_preemptive(procs, n, schedule); break;
+        }
         print_schedule(procs, n, schedule);
         shell_copy(results[k].label, sizeof(results[k].label), schedule.label);
         averages(procs, n, schedule, results[k].waiting, results[k].turnaround);
     }
-    print_summary(results, 4);
+    print_summary(results, ALGORITHMS);
 }
 
 const Command commands[] = {
     {"sched", "sched demo [q=N] | sched <arrival:burst:priority> ... [q=N]",
-     "Simulate CPU scheduling (FCFS, SJF, Round Robin, Priority) with Gantt charts", 1, cmd_sched},
+     "Simulate CPU scheduling (FCFS, SJF, SRTF, RR, Priority) with Gantt charts", 1, cmd_sched},
 };
 }  // namespace
 
