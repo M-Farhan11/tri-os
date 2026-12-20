@@ -524,6 +524,30 @@ def test_producer_consumer_tasks(vm):
     equal(vm.run("mem"), before)
 
 
+def test_sched_fcfs_sjf(vm):
+    vm.ready()
+    out = vm.run("sched demo")
+    fcfs, sjf = out.split("\nFCFS")[1], out.split("\nSJF")[1]
+    check(out, "Process  Arrival  Burst  Priority", "P3       2        8      3")
+    # FCFS runs in arrival order: P1 0-5, P2 5-8, P3 8-16, P4 16-22.
+    check(fcfs, "| P1    | P2  | P3       | P4     |\n0       5     8          16       22\n",
+          "Average waiting: 5.75   Average turnaround: 11.25")
+    # SJF: at t=5 P2 (3) is shortest, at t=8 P4 (6) beats P3 (8).
+    check(sjf, "| P1    | P2  | P4     | P3       |\n0       5     8        14         22\n",
+          "Average waiting: 5.25   Average turnaround: 10.75")
+    # Nothing has arrived at t=0 or t=5: the CPU idles.
+    out = vm.run("sched 2:3:1 10:2:1")
+    check(out, "| idle | P1  | idle  | P2 |\n0      2     5       10   12\n")
+    # SJF tie on burst: P3 arrived before P2, so it goes first.
+    check(vm.run("sched 0:4:1 2:2:1 1:2:1").split("\nSJF")[1], "| P1   | P3 | P2 |")
+    # Long charts wrap to fit the 80-column screen.
+    out = vm.run("sched " + " ".join(f"{i * 2}:99:1" for i in range(8)))
+    assert max(len(line) for line in out.splitlines()) <= 80, out
+    check(out, "| P8 ", "792")
+    for bad in ("sched 1:2", "sched 0:0:1", "sched 0:5:10", "sched x:1:1", "sched " + " ".join(["0:1:1"] * 9)):
+        check(vm.run(bad), "Usage: sched demo")
+
+
 def test_task_errors(vm):
     vm.ready()
     equal(vm.run("kill 0"), "The shell cannot be stopped\n")
