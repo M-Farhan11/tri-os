@@ -477,6 +477,16 @@ def test_task_finishes(vm):
     equal(vm.run("mem"), before)
 
 
+def test_semaphores(vm):
+    vm.ready()
+    before = vm.run("mem")
+    out = vm.run("semtest")
+    check(out, "waiters block", "FIFO", "second waiter", "killed waiter", "value 2", "semtest: all passed")
+    assert "FAIL" not in out, out
+    assert "semwait" not in vm.run("ps")  # the helpers were cleaned up
+    equal(vm.run("mem"), before)  # and their stacks freed
+
+
 def test_task_errors(vm):
     vm.ready()
     equal(vm.run("kill 0"), "The shell cannot be stopped\n")
