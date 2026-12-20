@@ -204,6 +204,8 @@ KillStatus task_kill(int id) {
     // Only the shell calls this, so the victim is not running and its stack is
     // not in use. It cannot hold half-changed data either: it is never switched
     // out inside an InterruptLock.
+    // It may still hold a semaphore, though: the hook gives it back while the task's state is readable.
+    if (tasks[id].on_kill) tasks[id].on_kill(id);
     release(tasks[id]);
     return KillStatus::Ok;
 }
@@ -227,6 +229,11 @@ void task_unblock(int id) {
     InterruptLock lock;
     if (id < 0 || id >= MAX_TASKS || tasks[id].state != TaskState::Blocked) return;
     tasks[id].state = TaskState::Ready;
+}
+
+void task_set_on_kill(void (*hook)(int id)) {
+    InterruptLock lock;
+    tasks[current].on_kill = hook;
 }
 
 [[noreturn]] void task_exit_current() {

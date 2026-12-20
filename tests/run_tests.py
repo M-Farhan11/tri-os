@@ -487,6 +487,25 @@ def test_semaphores(vm):
     equal(vm.run("mem"), before)  # and their stacks freed
 
 
+def test_producer_consumer_tasks(vm):
+    vm.ready()
+    before = vm.run("mem")
+    equal(vm.run("start producer"), "Started producer as task 1\n")
+    time.sleep(2)  # 5 items at 5 per second: the buffer is full, so the producer waits for a free slot
+    check(vm.run("ps"), "1  producer   blocked")
+    equal(vm.run("start consumer"), "Started consumer as task 2\n")
+    time.sleep(1)
+    check(vm.run("ps"), "1  producer", "2  consumer")
+    # Killing and restarting keeps the shared buffer working.
+    equal(vm.run("kill 1"), "Task 1 stopped\n")
+    equal(vm.run("start producer"), "Started producer as task 1\n")
+    time.sleep(1)
+    check(vm.run("ps"), "1  producer", "2  consumer")
+    vm.run("kill 1")
+    vm.run("kill 2")
+    equal(vm.run("mem"), before)
+
+
 def test_task_errors(vm):
     vm.ready()
     equal(vm.run("kill 0"), "The shell cannot be stopped\n")
