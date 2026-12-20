@@ -55,6 +55,7 @@ const char* state_name(TaskState s) {
         case TaskState::Ready: return "Running";
         case TaskState::Sleeping: return "Sleeping";
         case TaskState::Finished: return "Exited";
+        case TaskState::Blocked: return "Blocked";
         default: return "Free";
     }
 }

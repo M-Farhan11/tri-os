@@ -433,7 +433,8 @@ void draw_taskmgr(int cx, int cy, int cw, int ch) {
         if (sel) gfx_fill_rect(cx + 8, ry, cw - 16, 20, t.accent);
         const char* st = (id == task_current()) ? "running"
                          : (tk->state == TaskState::Sleeping ? "sleeping"
-                         : (tk->state == TaskState::Finished ? "finished" : "ready"));
+                         : (tk->state == TaskState::Finished ? "finished"
+                         : (tk->state == TaskState::Blocked ? "blocked" : "ready")));
         char row[80]; int rp = 0;
         ui_fmt_u(row, rp, 80, static_cast<uint32_t>(id)); ui_fmt_s(row, rp, 80, "    ");
         ui_fmt_s(row, rp, 80, tk->name);

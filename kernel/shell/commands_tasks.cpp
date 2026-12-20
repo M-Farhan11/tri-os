@@ -108,6 +108,7 @@ const char* state_name(TaskState state) {
         case TaskState::Ready: return "ready";
         case TaskState::Sleeping: return "sleeping";
         case TaskState::Finished: return "finished";
+        case TaskState::Blocked: return "blocked";
         case TaskState::Free: break;
     }
     return "free";
