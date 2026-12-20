@@ -29,3 +29,16 @@ extern ProdCons prodcons;
 
 void producer_program();  // kernel tasks for `start producer` / `start consumer`
 void consumer_program();
+
+// One consistent copy of the demo (taken with interrupts off), for the `sem` command and Task Manager.
+struct ProdConsView {
+    ProdCons pc;
+    int waiting[3][MAX_TASKS];  // live waiters of empty, full, mutex (stale ids skipped)
+    int n_waiting[3];
+    int role[2][MAX_TASKS];     // task ids running producer_program [0] and consumer_program [1]
+    int n_role[2];
+    TaskState state[MAX_TASKS];
+};
+
+void prodcons_snapshot(ProdConsView& view);
+bool prodcons_slot_used(const ProdCons& pc, int slot);  // does buffer[slot] hold an item?

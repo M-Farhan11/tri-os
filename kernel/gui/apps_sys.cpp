@@ -15,6 +15,7 @@
 #include "mouse.h"
 #include "net.h"
 #include "pmm.h"
+#include "prodcons.h"
 #include "ramfs.h"
 #include "rtc.h"
 #include "shell.h"
@@ -389,10 +390,13 @@ void key_settings(int key) {
 // ============================================================================
 // 7. TASK MANAGER
 // ============================================================================
+const char* const TM_TABS[2] = {"Processes", "Sync"};
+constexpr int TM_TOP = 32;  // the tab strip; tab content starts below it
+int tm_tab = 0;
 int tm_selected = -1;
 char tm_msg[48] = "";
 
-void draw_taskmgr(int cx, int cy, int cw, int ch) {
+void draw_tm_processes(int cx, int cy, int cw, int ch) {
     const Theme& t = gfx_theme();
     PmmStats ps = pmm_stats();
     HeapStats hs = heap_stats();
@@ -455,7 +459,150 @@ void draw_taskmgr(int cx, int cy, int cw, int ch) {
     gfx_draw_text(cx + 232, cy + ch - 28, tm_msg, t.text_muted, (cw - 240) / FONT_W);
 }
 
+// Sync tab: the producer-consumer demo (kernel/task/prodcons.cpp) as it runs.
+const char* tm_state_name(TaskState s) {
+    switch (s) {
+        case TaskState::Ready: return "ready";
+        case TaskState::Sleeping: return "sleeping";
+        case TaskState::Blocked: return "blocked";
+        case TaskState::Finished: return "finished";
+        default: return "free";
+    }
+}
+
+void draw_tm_sync(int cx, int cy, int cw, int ch) {
+    const Theme& t = gfx_theme();
+    ProdConsView view;
+    prodcons_snapshot(view);
+    const ProdCons& pc = view.pc;
+    char line[80]; int lp = 0;
+
+    // Buffer slots: filled ones in the accent color with the item number.
+    gfx_draw_text(cx + 12, cy + 8, "Bounded buffer", t.text_muted);
+    for (int i = 0; i < PC_SLOTS; i++) {
+        int bx = cx + 12 + i * 76, by = cy + 28;
+        bool used = pc.ready && prodcons_slot_used(pc, i);
+        gfx_round_rect(bx, by, 64, 44, 3, used ? t.accent : t.surface, used ? t.accent : t.border);
+        if (used) {
+            lp = 0;
+            ui_fmt_u(line, lp, 80, static_cast<uint32_t>(pc.buffer[i]));
+            gfx_draw_text(bx + (64 - gfx_text_width(line)) / 2, by + 14, line, 0xFFFFFFFF, 7);
+        }
+        // Where the producer puts the next item (in) and the consumer takes the next one (out).
+        const char* mark = !pc.ready ? "" : (i == pc.in && i == pc.out) ? "in/out" : i == pc.in ? "in" : i == pc.out ? "out" : "";
+        gfx_draw_text(bx + (64 - gfx_text_width(mark)) / 2, by + 48, mark, t.text_muted);
+    }
+    int rx = cx + 400;
+    lp = 0;
+    ui_fmt_u(line, lp, 80, static_cast<uint32_t>(pc.count)); ui_fmt_s(line, lp, 80, "/");
+    ui_fmt_u(line, lp, 80, PC_SLOTS); ui_fmt_s(line, lp, 80, " items");
+    gfx_draw_text(rx, cy + 30, line, t.text);
+    ui_bar(rx, cy + 52, cw - 412, 16, pc.count * 100 / PC_SLOTS, t.accent);
+
+    lp = 0;
+    ui_fmt_s(line, lp, 80, "Produced: "); ui_fmt_u(line, lp, 80, pc.produced);
+    ui_fmt_s(line, lp, 80, "   Consumed: "); ui_fmt_u(line, lp, 80, pc.consumed);
+    ui_fmt_s(line, lp, 80, "   Order errors: "); ui_fmt_u(line, lp, 80, pc.order_errors);
+    gfx_draw_text(cx + 12, cy + 98, line, pc.order_errors ? t.danger : t.text, (cw - 24) / FONT_W);
+
+    int ty = cy + 124;
+    gfx_fill_rect(cx + 8, ty, cw - 16, 22, t.surface_alt);
+    gfx_draw_text(cx + 14, ty + 3, "SEMAPHORE   VALUE   WAITING TASKS", t.text_muted);
+    if (!pc.ready) {
+        gfx_draw_text(cx + 14, ty + 30, "Not started yet: click Start Producer or Start Consumer.", t.text_muted,
+                      (cw - 28) / FONT_W);
+    } else {
+        const Semaphore* sems[3] = {&pc.empty, &pc.full, &pc.mutex};
+        for (int s = 0; s < 3; s++) {
+            lp = 0;
+            ui_fmt_s(line, lp, 80, sems[s]->name);
+            while (lp < 12) line[lp++] = ' ';
+            ui_fmt_u(line, lp, 80, static_cast<uint32_t>(sems[s]->value));
+            while (lp < 20) line[lp++] = ' ';
+            if (view.n_waiting[s] == 0) ui_fmt_s(line, lp, 80, "-");
+            for (int j = 0; j < view.n_waiting[s]; j++) {
+                if (j) ui_fmt_s(line, lp, 80, " ");
+                ui_fmt_u(line, lp, 80, static_cast<uint32_t>(view.waiting[s][j]));
+            }
+            gfx_draw_text(cx + 14, ty + 26 + s * 22, line, t.text);
+        }
+    }
+
+    const char* names[2] = {"Producer", "Consumer"};
+    for (int r = 0; r < 2; r++) {
+        lp = 0;
+        ui_fmt_s(line, lp, 80, names[r]);
+        while (lp < 12) line[lp++] = ' ';
+        if (view.n_role[r] == 0) ui_fmt_s(line, lp, 80, "not running");
+        for (int i = 0; i < view.n_role[r]; i++) {
+            int id = view.role[r][i];
+            ui_fmt_s(line, lp, 80, i ? ", task " : "task ");
+            ui_fmt_u(line, lp, 80, static_cast<uint32_t>(id));
+            ui_fmt_s(line, lp, 80, " (");
+            ui_fmt_s(line, lp, 80, id == task_current() ? "running" : tm_state_name(view.state[id]));
+            ui_fmt_s(line, lp, 80, ")");
+        }
+        gfx_draw_text(cx + 14, ty + 98 + r * 22, line, view.n_role[r] ? t.text : t.text_muted, (cw - 28) / FONT_W);
+    }
+
+    gfx_draw_text(cx + 12, cy + ch - 56, tm_msg, t.text_muted, (cw - 24) / FONT_W);
+    ui_btn(cx + 10, cy + ch - 32, 120, 24, "Start Producer", true);
+    ui_btn(cx + 138, cy + ch - 32, 120, 24, "Start Consumer", true);
+    ui_btn(cx + 266, cy + ch - 32, 112, 24, "Stop Producer", false, true);
+    ui_btn(cx + 386, cy + ch - 32, 112, 24, "Stop Consumer", false, true);
+}
+
+void draw_taskmgr(int cx, int cy, int cw, int ch) {
+    for (int i = 0; i < 2; i++) ui_btn(cx + 8 + i * 100, cy + 6, 92, 24, TM_TABS[i], false, false, i == tm_tab);
+    if (tm_tab == 0) draw_tm_processes(cx, cy + TM_TOP, cw, ch - TM_TOP);
+    else draw_tm_sync(cx, cy + TM_TOP, cw, ch - TM_TOP);
+}
+
+// Start refuses a second copy of a role; Stop kills every task in it, so its on_kill cleanup runs.
+void click_tm_sync(int rx, int ry, int ch) {
+    if (ry < ch - 32 || ry >= ch - 8) return;
+    int button = ui_in(rx, ry, 10, ch - 32, 120, 24) ? 0 : ui_in(rx, ry, 138, ch - 32, 120, 24) ? 1
+               : ui_in(rx, ry, 266, ch - 32, 112, 24) ? 2 : ui_in(rx, ry, 386, ch - 32, 112, 24) ? 3 : -1;
+    if (button < 0) return;
+    int role = button % 2;
+    const char* name = role == 0 ? "producer" : "consumer";
+    ProdConsView view;
+    prodcons_snapshot(view);
+    int lp = 0;
+    if (button < 2) {
+        if (view.n_role[role] > 0) {
+            ui_fmt_s(tm_msg, lp, 48, name); ui_fmt_s(tm_msg, lp, 48, " already running as task ");
+            ui_fmt_u(tm_msg, lp, 48, static_cast<uint32_t>(view.role[role][0]));
+            return;
+        }
+        int id = task_start(name, role == 0 ? producer_program : consumer_program);
+        if (id < 0) { shell_copy(tm_msg, 48, "Cannot start: too many tasks"); return; }
+        ui_fmt_s(tm_msg, lp, 48, "Started "); ui_fmt_s(tm_msg, lp, 48, name);
+        ui_fmt_s(tm_msg, lp, 48, " as task "); ui_fmt_u(tm_msg, lp, 48, static_cast<uint32_t>(id));
+        return;
+    }
+    if (view.n_role[role] == 0) {
+        ui_fmt_s(tm_msg, lp, 48, name); ui_fmt_s(tm_msg, lp, 48, " is not running");
+        return;
+    }
+    for (int i = 0; i < view.n_role[role]; i++) task_kill(view.role[role][i]);
+    ui_fmt_s(tm_msg, lp, 48, "Stopped "); ui_fmt_s(tm_msg, lp, 48, name);
+}
+
 void click_taskmgr(int rx, int ry, int cw, int ch) {
+    for (int i = 0; i < 2; i++) {
+        if (ui_in(rx, ry, 8 + i * 100, 6, 92, 24)) {
+            if (tm_tab != i) tm_msg[0] = '\0';
+            tm_tab = i;
+            return;
+        }
+    }
+    ry -= TM_TOP;
+    ch -= TM_TOP;
+    if (tm_tab == 1) {
+        click_tm_sync(rx, ry, ch);
+        return;
+    }
     (void)cw;
     if (ui_in(rx, ry, 10, ch - 32, 96, 24) && tm_selected >= 0) {
         KillStatus ks = task_kill(tm_selected);
@@ -984,12 +1131,20 @@ bool sys_app_set_tab(AppId app, const char* tab) {
         sec.msg[0] = '\0';
         return true;
     }
+    if (app == AppId::TaskMgr) {
+        int i = ui_tab_lookup(TM_TABS, 2, tab);
+        if (i < 0) return false;
+        tm_tab = i;
+        tm_msg[0] = '\0';
+        return true;
+    }
     return false;
 }
 
 const char* sys_app_tab(AppId app) {
     if (app == AppId::Settings) return settings_tabs[set_st.tab];
     if (app == AppId::Security) return SEC_TABS[sec.tab];
+    if (app == AppId::TaskMgr) return TM_TABS[tm_tab];
     return "";
 }
 
