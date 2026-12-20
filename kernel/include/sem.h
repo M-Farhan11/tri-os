@@ -15,3 +15,4 @@ struct Semaphore {
 void sem_init(Semaphore& sem, const char* name, int value);
 void sem_wait(Semaphore& sem);    // take a permit, blocking if there is none; not for the shell
 void sem_signal(Semaphore& sem);  // pass a permit to the oldest waiter, or keep it; safe with interrupts off
+int sem_waiters(const Semaphore& sem, int* ids, int max);  // live waiter ids, oldest first (stale ones skipped)

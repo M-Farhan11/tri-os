@@ -130,6 +130,62 @@ void cmd_ps(const Args&) {
     }
 }
 
+void print_role(const char* role, void (*entry)(), void (*const entries[])(), const TaskState states[]) {
+    kprintf("%s:", role);
+    const char* sep = " ";
+    for (int id = 0; id < MAX_TASKS; id++) {
+        if (entries[id] != entry) continue;
+        kprintf("%stask %d (%s)", sep, id, state_name(states[id]));
+        sep = ", ";
+    }
+    if (sep[0] == ' ') kprintf(" not running");
+}
+
+void cmd_sem(const Args&) {
+    // Copy everything with interrupts off, so the numbers belong to one moment; print afterwards.
+    ProdCons pc;
+    int waiting[3][MAX_TASKS], n_waiting[3];
+    void (*entries[MAX_TASKS])();
+    TaskState states[MAX_TASKS];
+    {
+        InterruptLock lock;
+        pc = prodcons;
+        const Semaphore* sems[3] = {&prodcons.empty, &prodcons.full, &prodcons.mutex};
+        for (int i = 0; i < 3; i++) n_waiting[i] = sem_waiters(*sems[i], waiting[i], MAX_TASKS);
+        for (int id = 0; id < MAX_TASKS; id++) {
+            const Task* task = task_slot(id);
+            entries[id] = task ? task->entry : nullptr;
+            states[id] = task ? task->state : TaskState::Free;
+        }
+    }
+    if (!pc.ready) {
+        kprintf("Producer-consumer demo not started. Run: start producer, start consumer\n");
+        return;
+    }
+
+    kprintf("Buffer: ");
+    for (int i = 0; i < PC_SLOTS; i++) {
+        bool used = (i - pc.out + PC_SLOTS) % PC_SLOTS < pc.count;  // slots out .. out+count-1 hold items
+        if (used) kprintf("[%d]", pc.buffer[i]);
+        else kprintf("[ ]");
+    }
+    kprintf("   %d/%d items\n", pc.count, PC_SLOTS);
+
+    kprintf("Semaphore  value  waiting\n");
+    const Semaphore* sems[3] = {&pc.empty, &pc.full, &pc.mutex};
+    for (int i = 0; i < 3; i++) {
+        kprintf("%-10s %-6d", sems[i]->name, sems[i]->value);
+        if (n_waiting[i] == 0) kprintf(" -");
+        for (int j = 0; j < n_waiting[i]; j++) kprintf(" %d", waiting[i][j]);
+        kprintf("\n");
+    }
+    kprintf("Produced: %u   Consumed: %u   Order errors: %u\n", pc.produced, pc.consumed, pc.order_errors);
+    print_role("Producer", producer_program, entries, states);
+    kprintf("   ");
+    print_role("Consumer", consumer_program, entries, states);
+    kprintf("\n");
+}
+
 void cmd_start(const Args& args) {
     for (const Program& program : programs) {
         if (strcmp(program.name, args.values[1]) != 0) continue;
@@ -274,6 +330,7 @@ void cmd_semtest(const Args&) {
 
 const Command commands[] = {
     {"ps", "ps", "List tasks and the timer ticks each has used", 0, cmd_ps},
+    {"sem", "sem", "Show the producer-consumer buffer and semaphores", 0, cmd_sem},
     {"start", "start <clock|counter|countdown|producer|consumer|userdemo|userfault>", "Run a demo program in the background", 1, cmd_start},
     {"exec", "exec <file>", "Load and run an i386 ELF32 executable in Ring 3", 1, cmd_exec},
     {"mkelf", "mkelf <file>", "Create a sample Ring-3 ELF32 executable file", 1, cmd_mkelf},

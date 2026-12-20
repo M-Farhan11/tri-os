@@ -57,3 +57,12 @@ void sem_signal(Semaphore& sem) {
     }
     sem.value++;
 }
+
+int sem_waiters(const Semaphore& sem, int* ids, int max) {
+    InterruptLock lock;
+    int n = 0;
+    for (int i = 0; i < sem.count && n < max; i++) {
+        if (still_waiting(sem, i)) ids[n++] = sem.queue[i];
+    }
+    return n;
+}

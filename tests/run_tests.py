@@ -490,19 +490,37 @@ def test_semaphores(vm):
 def test_producer_consumer_tasks(vm):
     vm.ready()
     before = vm.run("mem")
+    check(vm.run("sem"), "demo not started", "start producer, start consumer")
     equal(vm.run("start producer"), "Started producer as task 1\n")
     time.sleep(2)  # 5 items at 5 per second: the buffer is full, so the producer waits for a free slot
     check(vm.run("ps"), "1  producer   blocked")
+    out = vm.run("sem")
+    check(out, "[1][2][3][4][5]   5/5 items", "empty      0      1\n", "full       5      -\n",
+          "mutex      1      -\n", "Produced: 5   Consumed: 0", "Producer: task 1 (blocked)",
+          "Consumer: not running")
     equal(vm.run("start consumer"), "Started consumer as task 2\n")
     time.sleep(1)
     check(vm.run("ps"), "1  producer", "2  consumer")
-    # Killing and restarting keeps the shared buffer working.
-    equal(vm.run("kill 1"), "Task 1 stopped\n")
-    equal(vm.run("start producer"), "Started producer as task 1\n")
-    time.sleep(1)
-    check(vm.run("ps"), "1  producer", "2  consumer")
+    consumed = lambda: int(re.search(r"Consumed: (\d+)", vm.run("sem")).group(1))
+    first = consumed()
+    time.sleep(1.5)  # the consumer takes an item every 500 ms
+    assert consumed() > first, "the consumer must keep taking items"
+    # Kill and restart both at different moments: whatever a task held is given back.
+    for i in range(6):
+        vm.run(f"kill {i % 2 + 1}")
+        vm.run(f"start {'producer' if i % 2 == 0 else 'consumer'}")
+        time.sleep(0.3)
+    out = vm.run("sem")
+    check(out, "Order errors: 0", "Producer: task 1", "Consumer: task 2")
     vm.run("kill 1")
     vm.run("kill 2")
+    out = vm.run("sem")
+    check(out, "mutex      1      -\n", "Producer: not running   Consumer: not running")
+    # With no task inside, every slot is either free or holds an item.
+    empty = int(re.search(r"empty +(\d+)", out).group(1))
+    full = int(re.search(r"full +(\d+)", out).group(1))
+    items = int(re.search(r"(\d)/5 items", out).group(1))
+    equal((empty + full, full), (5, items))
     equal(vm.run("mem"), before)
 
 
