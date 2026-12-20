@@ -8,7 +8,9 @@
 
 constexpr int MAX_TASKS = 8;  // the shell included
 
-enum class TaskState { Free, Ready, Sleeping, Finished };
+// Blocked: waiting for an event (e.g. a semaphore). Unlike Sleeping it has no
+// wake time; only task_unblock makes it Ready again.
+enum class TaskState { Free, Ready, Sleeping, Finished, Blocked };
 
 struct Task {
     char name[24];
@@ -38,6 +40,8 @@ int task_start_user(const char* name, void (*entry)());  // user task (ring 3)
 int task_start_user_elf(const char* name, void (*entry)(), uint32_t pd_phys);
 KillStatus task_kill(int id);                            // call from the shell only
 void task_sleep(uint32_t ticks);                         // not for the shell
+void task_block();                                       // wait until task_unblock; not for the shell
+void task_unblock(int id);                               // Blocked -> Ready; safe with interrupts off
 [[noreturn]] void task_exit_current();                   // terminate the running task
 int task_current();
 const Task* task_slot(int id);  // nullptr if there is no such task

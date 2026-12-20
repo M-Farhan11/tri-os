@@ -215,6 +215,20 @@ void task_sleep(uint32_t ticks) {
     schedule();
 }
 
+void task_block() {
+    // A blocked shell would leave nothing to wake it (and maybe nothing to run).
+    if (current == 0) panic("The shell cannot block");
+    InterruptLock lock;
+    tasks[current].state = TaskState::Blocked;
+    schedule();
+}
+
+void task_unblock(int id) {
+    InterruptLock lock;
+    if (id < 0 || id >= MAX_TASKS || tasks[id].state != TaskState::Blocked) return;
+    tasks[id].state = TaskState::Ready;
+}
+
 [[noreturn]] void task_exit_current() {
     // A task cannot free the stack it is standing on, so it stays Finished
     // until killed or its slot is reused.
