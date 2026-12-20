@@ -5,6 +5,7 @@
 #include "elf.h"
 #include "parse.h"
 #include "ramfs.h"
+#include "sem.h"
 #include "shell.h"
 #include "syscall.h"
 #include "task.h"
@@ -200,6 +201,74 @@ void cmd_exec(const Args& args) {
     else kprintf("Executed %s as task %d\n", args.values[1], id);
 }
 
+// --- Semaphore self-test ---------------------------------------------------------
+Semaphore test_sem;
+int woke[MAX_TASKS];  // helper ids in the order they got past sem_wait
+int woke_count;
+
+void sem_waiter() {
+    sem_wait(test_sem);
+    InterruptLock lock;
+    woke[woke_count++] = task_current();
+}
+
+TaskState state_of(int id) {
+    const Task* task = task_slot(id);
+    return task ? task->state : TaskState::Free;
+}
+
+// The shell may not block, so it halts until the next interrupt and looks again (1 s limit).
+bool wait_state(int id, TaskState want) {
+    uint32_t until = timer_ticks() + TIMER_HZ;
+    while (state_of(id) != want) {
+        if (static_cast<int32_t>(timer_ticks() - until) >= 0) return false;
+        cpu_wait();
+    }
+    return true;
+}
+
+bool report(const char* check, bool ok) {
+    kprintf("  %-42s %s\n", check, ok ? "ok" : "FAIL");
+    return ok;
+}
+
+void cmd_semtest(const Args&) {
+    bool all = true;
+    sem_init(test_sem, "test", 0);
+    woke_count = 0;
+
+    // Start the helpers one at a time so the queue order is known.
+    int a = task_start("semwait", sem_waiter);
+    bool blocked = a >= 0 && wait_state(a, TaskState::Blocked);
+    int b = task_start("semwait", sem_waiter);
+    blocked = blocked && b >= 0 && wait_state(b, TaskState::Blocked);
+    all &= report("value 0: waiters block", blocked && test_sem.value == 0 && test_sem.count == 2);
+
+    sem_signal(test_sem);
+    all &= report("signal wakes the first waiter (FIFO)", wait_state(a, TaskState::Finished) &&
+                  state_of(b) == TaskState::Blocked && woke_count == 1 && woke[0] == a && test_sem.value == 0);
+
+    sem_signal(test_sem);
+    all &= report("signal wakes the second waiter", wait_state(b, TaskState::Finished) &&
+                  woke_count == 2 && woke[1] == b && test_sem.value == 0);
+
+    int c = task_start("semwait", sem_waiter);
+    bool queued = c >= 0 && wait_state(c, TaskState::Blocked);
+    task_kill(c);
+    sem_signal(test_sem);
+    all &= report("killed waiter is skipped", queued && test_sem.value == 1 && test_sem.count == 0);
+
+    Semaphore two;
+    sem_init(two, "two", 2);
+    sem_wait(two);
+    sem_wait(two);
+    all &= report("value 2: two waits pass without blocking", two.value == 0 && two.count == 0);
+
+    task_kill(a);
+    task_kill(b);
+    kprintf(all ? "semtest: all passed\n" : "semtest: FAILED\n");
+}
+
 const Command commands[] = {
     {"ps", "ps", "List tasks and the timer ticks each has used", 0, cmd_ps},
     {"start", "start <clock|counter|countdown|userdemo|userfault>", "Run a demo program in the background", 1, cmd_start},
@@ -207,6 +276,7 @@ const Command commands[] = {
     {"mkelf", "mkelf <file>", "Create a sample Ring-3 ELF32 executable file", 1, cmd_mkelf},
     {"kill", "kill <id>", "Stop a background task", 1, cmd_kill},
     {"nice", "nice <id> <1-4>", "Set a task's priority (timer ticks per turn)", 2, cmd_nice},
+    {"semtest", "semtest", "Self-test for counting semaphores", 0, cmd_semtest},
 };
 }  // namespace
 
