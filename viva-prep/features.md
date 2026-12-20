@@ -21,6 +21,16 @@ mindmap
       Ring 3 programs
       ELF32 loader
       System calls
+    Synchronization
+      Blocked tasks
+      Counting semaphores
+      Producer-consumer
+      Task Manager Sync tab
+    Scheduling simulator
+      FCFS, SJF, SRTF
+      Round Robin
+      Priority both kinds
+      Gantt charts
     Drivers
       Screen, keyboard, mouse
       Disk, network card
@@ -92,6 +102,33 @@ mindmap
 | System calls | `int 0x80`: write, sleep, exit, getpid, ticks, read_file, time | `start userdemo` |
 | ELF32 loader | Loads real ELF programs into their own address space at `0x50000000` | `mkelf`, `exec` |
 | Fair CPU accounting | Idle time is not charged to any task | `top` |
+| Blocked tasks | A task waiting for an event is skipped by the scheduler until it is woken (no time limit, unlike sleeping) | `start producer`, wait 2 s, `ps` shows `blocked` |
+
+### 3.1 Synchronization
+
+| Feature | What it means | Show it |
+|---|---|---|
+| Counting semaphores | `sem_wait` takes a permit or blocks (no busy waiting); `sem_signal` hands the permit straight to the oldest waiter | `semtest` |
+| No lost wake-up | Checking the value and blocking happen with interrupts off, so a signal can not slip in between | `semtest` |
+| Producer-consumer | 5-slot bounded buffer guarded by `empty` (free slots), `full` (stored items) and `mutex` | `start producer`, `start consumer`, `sem` |
+| Safe kill | Killing a task that holds the mutex or a permit gives it back (`on_kill`), so the other task never deadlocks | `kill 1`, `start producer`, `sem` shows `mutex 1` |
+| Order check | Items must arrive 1, 2, 3...; any gap is counted as an order error | `sem` shows `Order errors: 0` |
+| Live view | Buffer slots fill and empty in the accent color, with semaphore values, waiting tasks and Start/Stop buttons | Task Manager > Sync, or ask Alex "open the sync tab in task manager" |
+
+![Task Manager Sync tab](../docs/images/sync_tab.png)
+
+### 3.2 Scheduling simulator
+
+A teaching tool: it computes and prints schedules; the real kernel scheduler stays round robin with priorities.
+
+| Feature | What it means | Show it |
+|---|---|---|
+| FCFS, SJF | Non-preemptive: first come first served; shortest job first | `sched demo` |
+| SRTF | Preemptive SJF: a newcomer with strictly less remaining time takes over | `sched demo` |
+| Round Robin | Preemptive, quantum 2 by default (1-20); newcomers join the queue before the preempted process | `sched demo q=3` |
+| Priority (both kinds) | Lower number = higher priority; the preemptive version lets a higher-priority arrival take over | `sched demo` |
+| Gantt charts + times | Text Gantt chart with idle gaps, completion, turnaround, waiting, averages with 2 decimals (integer math) | `sched 0:8:3 2:2:1` |
+| Summary + best | All six algorithms side by side and the best average waiting time | end of `sched demo` |
 
 ## 4. Drivers (virtual hardware in QEMU)
 
@@ -160,7 +197,7 @@ mindmap
 | Screenshots saved as BMP files | tray screenshot button |
 | Fast drawing: idle redraw once a second, cursor-only repaint on mouse moves | Diagnostics shows low idle CPU |
 
-**The 13 apps:** This PC (Explorer), Terminal, Browser, Settings (with Home dashboard), Task Manager, Security Center,
+**The 13 apps:** This PC (Explorer), Terminal, Browser, Settings (with Home dashboard), Task Manager (Processes + Sync tabs), Security Center,
 App Manager, Text Editor, Calculator, Recovery, Image Viewer, Alex, System Diagnostics.
 
 ## 9. Shell (text command line and desktop Terminal)
@@ -171,7 +208,9 @@ App Manager, Text Editor, Calculator, Recovery, Image Viewer, Alex, System Diagn
 | Live info | `top sysinfo win diag` |
 | Files | `ls cat write append rm cp mv touch grep head tail wc find mkdir rmdir cd pwd chmod df` |
 | Memory | `mem pages hexdump memtest` |
-| Tasks | `ps start exec mkelf kill nice counter countdown userdemo userfault` |
+| Tasks | `ps start exec mkelf kill nice counter countdown producer consumer userdemo userfault` |
+| Synchronization | `sem semtest` |
+| Scheduling | `sched` |
 | Network | `net ping` |
 | Security | `sectest integrity fim fw` |
 | Assembly | `calc cpuid regs strlen memcpy fpu apic sse sse3 bench disasm` |
@@ -216,7 +255,7 @@ Extras: command history (arrow keys), Tab completion, a colored prompt.
 
 | What | How many | Command |
 |---|---|---|
-| Automated QEMU tests (types keys, clicks the mouse, checks screenshots) | 37 | `make test` |
+| Automated QEMU tests (types keys, clicks the mouse, checks screenshots) | 43 | `make test` |
 | Alex bridge unit tests | 45 | `python tools/test_alex_bridge.py` |
 | Continuous integration on GitHub | every pull request and push to `main` | automatic |
 
@@ -225,4 +264,4 @@ Extras: command history (arrow keys), Tab completion, a colored prompt.
 - Runs in QEMU only, not on real hardware (no USB, AHCI or ACPI drivers).
 - No TLS inside TriOS: HTTPS pages go through the host gateway.
 - TRFS holds up to 64 files of 64 KB each; US keyboard layout only.
-- Kernel must stay under 458,752 bytes (currently about 337 KB).
+- Kernel must stay under 458,752 bytes (currently about 355 KB).

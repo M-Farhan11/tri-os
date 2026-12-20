@@ -23,14 +23,22 @@
 - Faster Alex: exact commands answered without the LLM, kept-alive HTTPS, 100 ms polling while busy, early speech
 - Assembly: `asm_rdtsc`, `REP STOSD` fills, packed alpha blending, carry-flag glyph blitting, SHA-256 compression; `bench`, extended `cpuid` and a `disasm` x86 disassembler
 
+## Added in synchronization + scheduling (Haider, PRs #22-#29)
+- `Blocked` task state with `task_block()` / `task_unblock()`; blocked tasks use no CPU and show as `blocked` in `ps`, `top` and Task Manager
+- Counting semaphores (`kernel/task/sem.cpp`): blocking `sem_wait`, FIFO `sem_signal`, killed waiters skipped; `semtest` self-test
+- Producer-consumer demo (`start producer`, `start consumer`): 5-slot bounded buffer with `empty`, `full` and `mutex`; an `on_kill` hook gives back what a killed task held; `sem` shows the live state
+- `sched` scheduling simulator: FCFS, SJF, SRTF, Round Robin (`q=N`), Priority (non-preemptive and preemptive), with Gantt charts, turnaround/waiting times and the best average (the real scheduler is unchanged)
+- Task Manager **Sync** tab with the live buffer, semaphores and Start/Stop buttons; Alex opens it ("open the sync tab in task manager")
+
 ## Still Outside Scope (Virtual QEMU Semester Project)
 - **TLS / HTTPS (`SEC-14`) & Full JS/CSS Engine:** Browser runs plaintext `http://` over `e1000` SLIRP cleanly; sites enforcing HTTPS require a future mbedTLS + X.509 integration
 - **Physical Hardware:** Virtual QEMU execution target only (`qemu-system-i386`); no bare-metal UEFI, USB, AHCI, or ACPI power management
 
 ## Tests
-**37/37 automated QEMU + QMP tests pass** via `make test`, plus 30 bridge unit tests (`python tools/test_alex_bridge.py`). See [TESTING.md](../TESTING.md).
+**43/43 automated QEMU + QMP tests pass** via `make test`, plus 45 bridge unit tests (`python tools/test_alex_bridge.py`). See [TESTING.md](../TESTING.md).
 
 ## Known limits
-- The kernel binary limit is `458,752` bytes (currently `258,664` bytes)
+- The kernel binary limit is `458,752` bytes (currently `355,832` bytes)
+- Semaphores are for kernel tasks only; Ring-3 programs have no semaphore system call yet
 - `TRFS v2` holds up to 64 files/folders of 64 KB each, normalized path <= 47 chars, persisted at LBA `1024+` inside the 2 MB image
 - US keyboard layout only; numeric keypad digits are ignored

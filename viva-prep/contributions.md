@@ -1,13 +1,14 @@
 # TriOS Contributions (viva guide)
 
-Three people built TriOS. This file lists **who built what**, taken from the git history of `main`
+Four people built TriOS. This file lists **who built what**, taken from the git history of `main`
 (`git log --author=<name>`). Each person should be ready to explain their own parts in the viva.
 
 | Member | GitHub | Role | Commits on `main` (no merges) |
 |---|---|---|---|
 | **Muhammad Farhan Bhatti** | `M-Farhan11` | Project lead: built the first complete version (v1.0.0) | 29 (plus 12 pull-request merges) |
-| **Hamza Ali** | | Desktop OS: paging, user mode, disk file system, security, network, the GUI and the Windows 11 look | 11 |
-| **Muhammad Akif Naveed** | `AkifNaveed12` | Alex AI assistant, V3 security + diagnostics, Assembly performance, shell tools | 42 |
+| **Hamza Ali** | | Desktop OS: paging, user mode, disk file system, security, network, the GUI and the Windows 11 look | 12 |
+| **Muhammad Akif Naveed** | `AkifNaveed12` | Alex AI assistant, V3 security + diagnostics, Assembly performance, shell tools | 49 |
+| **Haider** | `Haider919` | Process synchronization and CPU scheduling | 8 (plus 8 pull-request merges) |
 
 Counts are from `git shortlog -sn --no-merges main` at the time of writing.
 
@@ -19,6 +20,7 @@ timeline
     V3 + Alex (Akif) : Alex voice assistant + bridge : Diagnostics app : Measured boot, FIM, firewall : Virtual desktops, clipboard, snapping
     Windows 11 UI (Hamza) : Centered taskbar + Start : This PC Explorer : Settings Home : Browser + HTTPS gateway
     Alex v2 + COAL (Akif) : Window, tab and query control : Speed - fast path, kept-alive HTTPS : Assembly - bench, SHA-256, blits, disasm : Vision, reminders, dictation, alerts : Shell tools
+    Sync + scheduling (Haider) : Blocked state : Counting semaphores : Producer-consumer : sem command : sched simulator - 6 algorithms : Task Manager Sync tab
 ```
 
 ```mermaid
@@ -45,7 +47,14 @@ flowchart TB
         A4["Rendering speed: idle redraw, cursor fast path"]
         A5["Shell: top, sysinfo, win, head, tail, wc, find, alex"]
     end
-    F --> H --> A
+    subgraph D["Haider: synchronization + scheduling"]
+        D1["task.cpp: Blocked state, task_block, task_unblock, on_kill"]
+        D2["sem.cpp: counting semaphores, FIFO wake-up"]
+        D3["prodcons.cpp: bounded buffer, kill cleanup"]
+        D4["Shell: sem, semtest, sched (FCFS, SJF, SRTF, RR, Priority)"]
+        D5["Task Manager Sync tab + Alex tab routing"]
+    end
+    F --> H --> A --> D
 ```
 
 ---
@@ -154,7 +163,32 @@ how `disasm` decodes an instruction, why the dirty-region idea was dropped (QEMU
 
 ---
 
-## 4. How the team worked
+## 4. Haider: process synchronization and scheduling
+
+Haider added blocking synchronization to the scheduler, a producer-consumer demo on top of it, and a CPU
+scheduling simulator, one feature per pull request (#22 to #29).
+
+| Area | What he built | Files |
+|---|---|---|
+| Blocked state | `TaskState::Blocked`, `task_block()` and `task_unblock()`; the scheduler skips blocked tasks, the shell can never block; `ps`, `top` and Task Manager show "blocked" | `kernel/task/task.cpp`, `kernel/include/task.h` |
+| Counting semaphores | `sem_wait` blocks instead of busy waiting, `sem_signal` passes the permit straight to the oldest waiter (FIFO); killed or reused waiter slots are skipped; `semtest` self-test | `kernel/task/sem.cpp`, `kernel/include/sem.h` |
+| Producer-consumer | Bounded buffer of 5 slots with `empty`, `full` and `mutex`; `start producer` / `start consumer`; an `on_kill` hook gives back the mutex and permits a killed task held, so the other side never deadlocks | `kernel/task/prodcons.cpp`, `task.cpp` (`task_set_on_kill`) |
+| `sem` command | Buffer, semaphore values, waiting tasks and counters from one interrupts-off snapshot | `kernel/shell/commands_tasks.cpp` |
+| Scheduling simulator | `sched demo` / `sched a:b:p ... [q=N]`: FCFS, SJF, SRTF, Round Robin, Priority (non-preemptive and preemptive) with Gantt charts, turnaround and waiting times, a summary table and the best algorithm; integer math only | `kernel/shell/commands_sched.cpp` |
+| Task Manager Sync tab | Live buffer slots, semaphore table, task states and Start/Stop buttons, following `design.md` | `kernel/gui/apps_sys.cpp` |
+| Alex | "open the sync tab in task manager" through the `app_tab` service | `tools/alex_bridge.py`, `apps_sys.cpp` |
+| Tests | `test_semaphores`, `test_producer_consumer_tasks`, `test_sched_fcfs_sjf`, `test_sched_rr_priority`, `test_sched_preemptive`, `test_desktop_taskmgr_sync_tab`, bridge routing checks | `tests/run_tests.py`, `tools/test_alex_bridge.py` |
+
+**Viva topics for Haider:** blocking vs busy waiting; the lost wake-up and why `sem_wait` turns interrupts off
+between checking the value and blocking; what `empty`, `full` and `mutex` protect and the deadlock when the two
+waits are swapped; killed waiters, stale queue entries and the `on_kill` cleanup; turnaround = completion - arrival
+and waiting = turnaround - burst; the convoy effect in FCFS; starvation in SJF and Priority, and aging as the fix;
+preemptive vs non-preemptive; how the quantum size trades response time against switching overhead; why the real
+TriOS scheduler is round robin (fair, no burst times needed, simple to make preemptive with the 100 Hz timer).
+
+---
+
+## 5. How the team worked
 
 ```mermaid
 flowchart LR

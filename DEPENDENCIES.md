@@ -1,6 +1,6 @@
 # TriOS — Complete Dependencies & Copy-Paste Setup Commands (`DEPENDENCIES.md`)
 
-Share this guide with any teammate setting up **TriOS** on a fresh laptop/PC so they can install every required tool, verify versions, build `trios.img`, boot the GUI Desktop, and pass all **34/34** automated QEMU tests cleanly.
+Share this guide with any teammate setting up **TriOS** on a fresh laptop/PC so they can install every required tool, verify versions, build `trios.img`, boot the GUI Desktop, and pass all **43/43** automated QEMU tests cleanly.
 
 ---
 
@@ -68,7 +68,7 @@ Always run inside the `tri-os` folder:
 # Clean build (produces build/trios.img)
 & "C:\msys64\usr\bin\bash.exe" -c 'export PATH=/ucrt64/bin:/usr/bin:$PATH; make clean && make'
 
-# Run all 34 automated QEMU tests (headless)
+# Run all 43 automated QEMU tests (headless)
 & "C:\msys64\usr\bin\bash.exe" -c 'export PATH=/ucrt64/bin:/usr/bin:$PATH; make test'
 
 # Boot TriOS Desktop OS in QEMU window

@@ -42,6 +42,23 @@ Alex guardrails for every new op: allowlisted op names, argument validation in b
 read-only ops run at once, state-changing ops (`window close`, kill, file writes) are audited, shell
 commands outside the read-only list still need the Allow click, and nothing runs while locked.
 
+## Synchronization + CPU scheduling (TESTED, one pull request per line)
+
+Owner: Haider. Each row builds with 0 warnings and passes the full test suite.
+
+| ID | Commit | Guardrail / test |
+|---|---|---|
+| S1 | `Blocked` task state, `task_block` / `task_unblock`; `ps`, `top`, Task Manager show it; the shell can never block | existing task tests |
+| S2 | Counting semaphores: blocking `sem_wait`, FIFO `sem_signal`, stale waiter skipping, `semtest` | `test_semaphores` |
+| S3 | Producer-consumer bounded buffer (`empty`, `full`, `mutex`) + `on_kill` hook that returns a killed task's permits | `test_producer_consumer_tasks` |
+| S4 | `sem` command (one interrupts-off snapshot) | `test_producer_consumer_tasks` (kill/restart loop keeps `mutex 1`, `empty + full = 5`) |
+| S5 | `sched` simulator: FCFS + SJF, Gantt chart, integer averages | `test_sched_fcfs_sjf` |
+| S6 | Round Robin (`q=N`) + non-preemptive Priority, summary table and best average | `test_sched_rr_priority` |
+| S7 | SRTF + preemptive Priority (strict preemption, unit-step merge) | `test_sched_preemptive` |
+| S8 | Task Manager Sync tab (`design.md` widgets only) + Alex `app_tab:taskmgr,sync` | `test_desktop_taskmgr_sync_tab`, bridge routing tests |
+
+The simulator never changes the real scheduler, which stays preemptive round robin with `nice` priorities.
+
 ## Next (PLANNED)
 | Item | Area | Notes |
 |---|---|---|
