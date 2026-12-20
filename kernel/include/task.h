@@ -30,6 +30,7 @@ struct Task {
     uint8_t slice_left;
     uint8_t parent;       // task id that started it (the shell/desktop is 0)
     uint32_t start_tick;
+    void (*on_kill)(int id);  // gives back what the task holds (e.g. a mutex) if it is killed
 };
 
 enum class KillStatus { Ok, NotFound, IsShell };
@@ -42,6 +43,7 @@ KillStatus task_kill(int id);                            // call from the shell 
 void task_sleep(uint32_t ticks);                         // not for the shell
 void task_block();                                       // wait until task_unblock; not for the shell
 void task_unblock(int id);                               // Blocked -> Ready; safe with interrupts off
+void task_set_on_kill(void (*hook)(int id));             // cleanup for the running task, run by task_kill
 [[noreturn]] void task_exit_current();                   // terminate the running task
 int task_current();
 const Task* task_slot(int id);  // nullptr if there is no such task

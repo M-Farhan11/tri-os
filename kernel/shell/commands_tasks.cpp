@@ -4,6 +4,7 @@
 #include "cpu.h"
 #include "elf.h"
 #include "parse.h"
+#include "prodcons.h"
 #include "ramfs.h"
 #include "sem.h"
 #include "shell.h"
@@ -99,6 +100,8 @@ const Program programs[] = {
     {"clock", clock_program, false},
     {"counter", counter_program, false},
     {"countdown", countdown_program, false},
+    {"producer", producer_program, false},
+    {"consumer", consumer_program, false},
     {"userdemo", userdemo_program, true},
     {"userfault", userfault_program, true},
 };
@@ -136,7 +139,7 @@ void cmd_start(const Args& args) {
         else kprintf("Started %s as task %d\n", program.name, id);
         return;
     }
-    kprintf("Unknown program: %s (try clock, counter, countdown, userdemo or userfault)\n", args.values[1]);
+    kprintf("Unknown program: %s (try clock, counter, countdown, producer, consumer, userdemo or userfault)\n", args.values[1]);
 }
 
 void cmd_kill(const Args& args) {
@@ -271,7 +274,7 @@ void cmd_semtest(const Args&) {
 
 const Command commands[] = {
     {"ps", "ps", "List tasks and the timer ticks each has used", 0, cmd_ps},
-    {"start", "start <clock|counter|countdown|userdemo|userfault>", "Run a demo program in the background", 1, cmd_start},
+    {"start", "start <clock|counter|countdown|producer|consumer|userdemo|userfault>", "Run a demo program in the background", 1, cmd_start},
     {"exec", "exec <file>", "Load and run an i386 ELF32 executable in Ring 3", 1, cmd_exec},
     {"mkelf", "mkelf <file>", "Create a sample Ring-3 ELF32 executable file", 1, cmd_mkelf},
     {"kill", "kill <id>", "Stop a background task", 1, cmd_kill},
