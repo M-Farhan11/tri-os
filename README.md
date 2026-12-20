@@ -7,6 +7,7 @@ TriOS boots via a custom two-stage BIOS bootloader into a protected-mode, paged 
 ![TriOS boot screen](docs/images/boot.png)
 ![TriOS shell](docs/images/shell.png)
 ![Background tasks](docs/images/tasks.png)
+![Task Manager Sync tab: producer-consumer buffer and semaphores](docs/images/sync_tab.png)
 
 ---
 
@@ -38,7 +39,7 @@ TriOS boots via a custom two-stage BIOS bootloader into a protected-mode, paged 
 # Build only (produces build/trios.img)
 & "C:\msys64\usr\bin\bash.exe" -c 'export PATH=/ucrt64/bin:/usr/bin:$PATH; make clean && make'
 
-# Run all 34 automated QEMU tests (headless)
+# Run all 43 automated QEMU tests (headless)
 & "C:\msys64\usr\bin\bash.exe" -c 'export PATH=/ucrt64/bin:/usr/bin:$PATH; make test'
 ```
 
@@ -98,7 +99,7 @@ sudo apt install -y git nasm clang lld llvm qemu-system-x86 make python3
 |---|---|
 | `make` | Compiles kernel (`build/kernel.bin`, max `458,752` B) and builds 2 MB raw image `build/trios.img` |
 | `make run` | Boots `build/trios.img` in QEMU with serial logging (`stdio`) and `e1000` SLIRP networking (`-netdev user,id=n0 -device e1000,netdev=n0`) |
-| `make test` | Runs all **34 automated QEMU + QMP tests** headless (boot, paging, Ring-3 syscalls, `ELF32`, `TRFS v2`, `e1000` DHCP/ping, CSPRNG/PBKDF2/ACL security, and interactive GUI desktop flows) |
+| `make test` | Runs all **43 automated QEMU + QMP tests** headless (boot, paging, Ring-3 syscalls, `ELF32`, `TRFS v2`, `e1000` DHCP/ping, CSPRNG/PBKDF2/ACL security, semaphores and producer-consumer, the scheduling simulator, and interactive GUI desktop flows) |
 | `make debug` | Starts QEMU paused (`-s -S`) waiting for GDB on TCP port `1234` |
 | `make clean` | Removes the `build/` output directory |
 
@@ -106,7 +107,7 @@ sudo apt install -y git nasm clang lld llvm qemu-system-x86 make python3
 - **Default Login Accounts** (PBKDF2-HMAC-SHA256 salted hashes stored in `system/users.db`):
   - **Administrator:** username `admin` / password `trios`
   - **Standard User:** username `guest` / password `guest`
-- **Desktop Environment & Apps:** Login/Lock screens, Desktop with draggable icons & context menu, corner-resizable windows with hover feedback, Taskbar (Start logo, Search, 5 pinned apps, active-window underline, Network/Volume/Screenshot/Notifications tray, RTC Clock & Calendar), **My PC** (Places sidebar, search, sort, copy/cut/paste, properties), **Terminal** (quick chips, colored prompt, Tab completion, scroll), **Browser** (`about:home` + plaintext `http://` via IPv4/DNS/TCP — HTTPS/TLS not yet integrated), **Settings** (11 tabs, 4 wallpapers incl. Ubuntu Sunset, 4 accent colors), **Task Manager**, **Security Center**, **App Manager**, **Text Editor**, **Calculator**, **Image Viewer** (24bpp BMP), **Screenshot Utility**, and **Recovery**.
+- **Desktop Environment & Apps:** Login/Lock screens, Desktop with draggable icons & context menu, corner-resizable windows with hover feedback, Taskbar (Start logo, Search, 5 pinned apps, active-window underline, Network/Volume/Screenshot/Notifications tray, RTC Clock & Calendar), **My PC** (Places sidebar, search, sort, copy/cut/paste, properties), **Terminal** (quick chips, colored prompt, Tab completion, scroll), **Browser** (`about:home` + plaintext `http://` via IPv4/DNS/TCP — HTTPS/TLS not yet integrated), **Settings** (11 tabs, 4 wallpapers incl. Ubuntu Sunset, 4 accent colors), **Task Manager** (Processes tab, plus a **Sync** tab that shows the producer-consumer buffer, semaphores and waiting tasks live, with Start/Stop buttons), **Security Center**, **App Manager**, **Text Editor**, **Calculator**, **Image Viewer** (24bpp BMP), **Screenshot Utility**, and **Recovery**.
 - **Switching to CLI Mode Directly:**
   - From Desktop: sign in as `admin`, open **Recovery**, and click **Drop to CLI** (unauthenticated pre-login Recovery is read-only).
   - Or pass QEMU `fw_cfg`: `qemu-system-i386 -drive format=raw,file=build/trios.img -serial stdio -fw_cfg name=opt/trios,string=cli` (type `desktop` in CLI to return to the GUI).
@@ -133,8 +134,12 @@ sudo apt install -y git nasm clang lld llvm qemu-system-x86 make python3
 | | `mkdir <dir>`, `rmdir <dir>`, `cd <dir>`, `pwd` | Hierarchical directories and navigation |
 | | `cp <src> <dst>`, `mv <src> <dst>`, `grep <text> <file>` | Copy, move/rename, text search |
 | | `chmod <mode> <path>`, `df` | Set octal-style hex ACL mode (`0x64`, `0x60`), show disk usage |
-| **Tasks & ELF** | `ps`, `kill <id>`, `start <program>` | Task list, stop task, run kernel/Ring-3 demos (`clock`, `counter`, `countdown`, `userdemo`, `userfault`) |
+| **Tasks & ELF** | `ps`, `kill <id>`, `start <program>` | Task list, stop task, run kernel/Ring-3 demos (`clock`, `counter`, `countdown`, `producer`, `consumer`, `userdemo`, `userfault`) |
+| | `nice <id> <1-4>` | Set a task's priority (timer ticks per turn) |
 | | `mkelf <file>`, `exec <file>` | Create sample i386 `ELF32` binary and execute in isolated `CR3` |
+| **Synchronization** | `sem` | Producer-consumer state: buffer slots, `empty`/`full`/`mutex` values and waiting tasks, produced/consumed counts |
+| | `semtest` | Self-test of counting semaphores (blocking, FIFO wake-up, killed waiters) |
+| **Scheduling** | `sched demo [q=N]`, `sched <arrival:burst:priority> ... [q=N]` | Simulate FCFS, SJF, SRTF, Round Robin and Priority (both kinds) with Gantt charts, turnaround/waiting times and the best average |
 
 ---
 

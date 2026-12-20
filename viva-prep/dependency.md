@@ -111,7 +111,7 @@ Python runs only on the host PC, never inside TriOS.
 |---|---|
 | `tools/alex_bridge.py` | The Alex AI bridge: speech, AI planning, screen vision, reminders, web gateway for the Browser |
 | `tools/test_alex_bridge.py` | 45 unit tests for the bridge (no network or keys needed) |
-| `tests/run_tests.py` | Starts QEMU and runs the 37 automated OS tests |
+| `tests/run_tests.py` | Starts QEMU and runs the 43 automated OS tests |
 | `tools/manifest.py` | At build time, writes SHA-256 hashes of the boot code and kernel onto the disk |
 
 ### 3.2 Standard library modules (come with Python, nothing to install)

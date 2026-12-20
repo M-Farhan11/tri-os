@@ -29,7 +29,7 @@ The next planned milestone (specified in [ai_assistant.md](ai_assistant.md)) add
 | **3. Virtual Storage** | Replace volatile RAMFS with persistent hierarchical disk FS + UID/ACL permissions | **100%** | `ata.cpp` + `ramfs.cpp` (`TRFS v2` LBA `1024+`, 64 slots, folders, hex ACLs, `mtime`); `test_disk_persistence` + `test_fs_v2_folders` |
 | **4. Security Architecture** | Real password hashing, CSPRNG salts, throttling, lock screen, audit log, isolated recovery | **95%** | `sha256.cpp` (`csprng_bytes`, FIPS SHA-256, PBKDF2-1000), `auth.cpp` (`FS_MODE_PRIVATE` `0x60`), pre-login Recovery lock (`SEC-11` fixed); demo passwords pre-seeded by choice |
 | **5. Virtual Networking** | Real NIC driver (`e1000`), DHCP, DNS, ARP, ICMP, UDP, TCP HTTP client | **80%** | `pci.cpp`, `e1000.cpp`, `net.cpp` (`10.0.2.15` over QEMU SLIRP, `ping 10.0.2.2`, `net_http_get`); **HTTPS/TLS 1.2–1.3** not yet implemented |
-| **6. Desktop & 11 Native Apps** | Full Windows/Ubuntu desktop workflow with hover states, window resize, BMP screenshots & core apps | **95%** | `fb.cpp`, `gfx.cpp`, `mouse.cpp`, `rtc.cpp`, `audio.cpp`, `desktop.cpp`, `apps_user.cpp`, `apps_sys.cpp`; QMP click & screendump tests pass (`34/34`) |
+| **6. Desktop & 11 Native Apps** | Full Windows/Ubuntu desktop workflow with hover states, window resize, BMP screenshots & core apps | **95%** | `fb.cpp`, `gfx.cpp`, `mouse.cpp`, `rtc.cpp`, `audio.cpp`, `desktop.cpp`, `apps_user.cpp`, `apps_sys.cpp`; QMP click & screendump tests pass (`43/43`) |
 | **7. Voice AI ("Alex")** | Gemini primary + Groq fallback voice agent controlling apps & speaking back | **0% (Blueprint Ready)** | Fully specified in [ai_assistant.md](ai_assistant.md); awaiting implementation after this doc milestone |
 
 ---

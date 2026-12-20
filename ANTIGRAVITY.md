@@ -8,7 +8,7 @@
 - Always read [context.md](context.md), [architecture.md](architecture.md), and [HANDOFF.md](HANDOFF.md) before modifying kernel/GUI code, and check [ai_assistant.md](ai_assistant.md) when working on the **Alex** voice assistant.
 
 ## Commands
-- Build `make` | run Desktop GUI `make run` | test headless `make test` (`34/34` QEMU + QMP checks) | debug `make debug` | clean `make clean`
+- Build `make` | run Desktop GUI `make run` | test headless `make test` (`43/43` QEMU + QMP checks) | debug `make debug` | clean `make clean`
 - On Windows PowerShell, invoke MSYS2 UCRT64 + `/usr/bin`:
   ```powershell
   & "C:\msys64\usr\bin\bash.exe" -c 'export PATH=/ucrt64/bin:/usr/bin:$PATH; make run'
@@ -25,10 +25,10 @@
 - `kernel/fs/` — persistent hierarchical `TRFS v2` filesystem (LBA `1024+`, folders, UID + hex ACLs, `mtime`)
 - `kernel/security/` — FIPS `SHA-256`, `HMAC`, `PBKDF2`, SHA-256/`RDTSC` CSPRNG, auth/lock/throttling, admin-restricted `system/audit.log`
 - `kernel/net/` — Ethernet, ARP, IPv4, ICMP, DHCP, UDP, DNS, TCP HTTP/1.x client
-- `kernel/task/` — 100 Hz preemptive round-robin scheduler (max 8 tasks) & per-process `CR3` `ELF32` loader
+- `kernel/task/` — 100 Hz preemptive round-robin scheduler (max 8 tasks), Blocked state + counting semaphores (`sem.cpp`), producer-consumer demo (`prodcons.cpp`) & per-process `CR3` `ELF32` loader
 - `kernel/gui/` — `font.cpp`, `gfx.cpp`, `ui.h`, `apps_user.cpp`, `apps_sys.cpp`, `desktop.cpp` (governed strictly by `design.md`)
-- `kernel/shell/` — dual-mode CLI shell & 5 command groups (`desktop`, `sectest`, `net`, `ping`, `exec`, etc.)
-- `tests/run_tests.py` — automated QEMU + QMP keyboard/mouse/screendump suite (`34/34`)
+- `kernel/shell/` — dual-mode CLI shell & 6 command groups (`desktop`, `sectest`, `net`, `ping`, `exec`, `sem`, `sched`, etc.)
+- `tests/run_tests.py` — automated QEMU + QMP keyboard/mouse/screendump suite (`43/43`)
 
 ## Rules for Code
 - Assembly called from C++ uses **32-bit cdecl**: args on stack right-to-left, return in `eax` (64-bit in `edx:eax`), preserve `ebx esi edi ebp`, caller cleans stack; declare `extern "C"`.
